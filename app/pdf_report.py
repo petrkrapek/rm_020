@@ -409,7 +409,7 @@ def _render_report(pdf_path: Path, report_data: dict[str, Any], exported_by_name
     kpis = [
         ("Celkem scénářů", str(combined["total"]), C_BG_SOFT, C_NAVY),
         ("Úspěšné", str(combined["passed"]), C_OK_BG, C_OK_FG),
-        ("Neúspěšné / Blokery", f"{combined['failed']} ({combined['blockers']})", C_ERR_BG if combined["blockers"] else C_BG_SOFT, C_ERR_FG if combined["failed"] else C_NAVY),
+        ("Neúspěšné / Blokry", f"{combined['failed']} ({combined['blockers']})", C_ERR_BG if combined["blockers"] else C_BG_SOFT, C_ERR_FG if combined["failed"] else C_NAVY),
         ("Neprovedené / Po term.", f"{combined['pending']} ({combined['overdue']})", C_WARN_BG if combined["overdue"] else C_BG_SOFT, C_WARN_FG if combined["overdue"] else C_NAVY),
         ("Nelze otestovat", str(combined["not_testable"]), C_GRAY_BG, C_GRAY_FG),
     ]
@@ -440,7 +440,7 @@ def _render_report(pdf_path: Path, report_data: dict[str, Any], exported_by_name
         ("Termín (2 dny)", 80, PANGO_ALIGN_LEFT),
         ("Skupin", 44, PANGO_ALIGN_CENTER),
         ("Scénářů", 48, PANGO_ALIGN_CENTER),
-        ("Blokery", 57.28, PANGO_ALIGN_CENTER),
+        ("Blokry", 57.28, PANGO_ALIGN_CENTER),
     ]
     _draw_table_header(c, scope_cols)
     for idx, vm in enumerate([main_v, *inc_vs]):
@@ -559,7 +559,7 @@ def _render_report(pdf_path: Path, report_data: dict[str, Any], exported_by_name
                 blk = " [BLOKR]" if ex["result"] == "failed" and ex["is_blocker"] else ""
                 hd = f" | HD: {ex['hd_link']}" if ex.get("hd_link") else ""
                 note = f"\n   Poznámka: {ex['note']}" if ex.get("note") else ""
-                ex_lines.append(f"• Slot {ex['slot']} ({ex['executed_role_label']}): {u_name}, {ex['executed_at_cz']} → {ex['result_label']}{blk}{hd}{note}")
+                ex_lines.append(f"• {ex['slot']}. kontrola ({ex['executed_role_label']}): {u_name}, {ex['executed_at_cz']} → {ex['result_label']}{blk}{hd}{note}")
             exec_block = "\n".join(ex_lines)
             if it["conflict_resolved"] and it.get("resolution"):
                 res = it["resolution"]
@@ -654,8 +654,8 @@ def _render_report(pdf_path: Path, report_data: dict[str, Any], exported_by_name
                     for ex in it["executions"]:
                         u_name = ex["executed_by"]["full_name"] if ex.get("executed_by") else "—"
                         if it["double_check_enabled"]:
-                            who_lines.append(f"S{ex['slot']}: {u_name}\n{ex['executed_at_cz']}")
-                            ex_lbl = f"S{ex['slot']} ({ex['result_label']}{' · BLOKR' if ex['result']=='failed' and ex['is_blocker'] else ''})"
+                            who_lines.append(f"{ex['slot']}. {u_name}\n{ex['executed_at_cz']}")
+                            ex_lbl = f"{ex['slot']}. kontrola ({ex['result_label']}{' · BLOKR' if ex['result']=='failed' and ex['is_blocker'] else ''})"
                             if ex.get("note"):
                                 note_lines.append(f"{ex_lbl}: {ex['note']}")
                             if ex.get("hd_link"):

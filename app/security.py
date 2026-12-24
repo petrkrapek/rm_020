@@ -140,7 +140,7 @@ def get_current_user(request: Request) -> dict[str, Any]:
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Nejste přihlášen(a). Přihlaste se prosím.",
+            detail="Nejste přihlášení. Přihlaste se prosím.",
         )
 
     token_hash = hash_session_token(raw_token)
@@ -159,19 +159,19 @@ def get_current_user(request: Request) -> dict[str, Any]:
         if row is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Relace vypršela nebo je neplatná.",
+                detail="Přihlášení vypršelo. Přihlaste se prosím znovu.",
             )
         if row["expires_at"] <= now_iso:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Relace vypršela. Přihlaste se prosím znovu.",
+                detail="Přihlášení vypršelo. Přihlaste se prosím znovu.",
             )
         if not row["is_active"]:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Váš účet byl deaktivován.",
+                detail="Účet je deaktivovaný. Obraťte se na administrátora aplikace.",
             )
         user = user_row_to_dict(row)
         user["_session_token"] = raw_token
@@ -182,7 +182,7 @@ def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str,
     if not user["is_admin"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tato akce vyžaduje roli Administrátor.",
+            detail="Tohle může udělat jen administrátor.",
         )
     return user
 
@@ -191,7 +191,7 @@ def require_tester(user: dict[str, Any] = Depends(get_current_user)) -> dict[str
     if not user["is_tester"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tato akce vyžaduje roli Tester.",
+            detail="Tohle může udělat jen tester.",
         )
     return user
 
@@ -200,6 +200,6 @@ def require_admin_or_supervisor(user: dict[str, Any] = Depends(get_current_user)
     if not (user["is_admin"] or user["is_supervisor"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tato akce vyžaduje roli Administrátor nebo Dohled.",
+            detail="Tohle může udělat jen administrátor nebo dohled.",
         )
     return user

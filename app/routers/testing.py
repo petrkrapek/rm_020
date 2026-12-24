@@ -69,7 +69,7 @@ def _normalize_hd_link(result: str, hd_link: str | None) -> str | None:
         if not cleaned:
             raise HTTPException(
                 status_code=400,
-                detail="U neúspěšného testu je povinný odkaz na požadavek v helpdesku (HD).",
+                detail="Doplňte požadavek v helpdesku. Bez něj nejde neúspěšný test uložit.",
             )
         return cleaned
     return cleaned or None
@@ -239,16 +239,16 @@ def execute_scenario(
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
         if version_row["status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, nelze zapisovat výsledky.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, výsledky už nejde zapisovat.")
         if item["viewer_has_executed"]:
             raise HTTPException(
                 status_code=400,
-                detail="Tento scénář jste již v této verzi otestoval(a). Nelze provést obě části dvojí kontroly stejnou osobou.",
+                detail="Tento scénář už jste v této verzi otestovali. Druhou kontrolu musí provést někdo jiný.",
             )
         if not item["viewer_can_execute"] or item["viewer_execute_slot"] is None:
             raise HTTPException(
                 status_code=403,
-                detail="Nemáte oprávnění provést tento test (nejste přiřazený tester ani delegát pro volný slot).",
+                detail="Tento test není přiřazený vám. O přiřazení požádejte administrátora.",
             )
 
         slot = int(item["viewer_execute_slot"])
@@ -278,7 +278,7 @@ def execute_scenario(
         except sqlite3.IntegrityError:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Tento slot testu již mezitím jiný tester potvrdil.",
+                detail="Tento test mezitím dokončil někdo jiný. Obnovte stránku.",
             )
 
         exec_id = int(cur.lastrowid)
@@ -296,7 +296,7 @@ def edit_execution(
     if not current_user["can_edit_confirmed_results"]:
         raise HTTPException(
             status_code=403,
-            detail="Nemáte oprávnění měnit již potvrzený výsledek testu. Toto oprávnění uděluje administrátor.",
+            detail="Uložený výsledek nemůžete změnit. Oprávnění vám může přidělit administrátor.",
         )
 
     hd_link = _normalize_hd_link(payload.result, payload.hd_link)
@@ -318,13 +318,13 @@ def edit_execution(
         if ex is None:
             raise HTTPException(status_code=404, detail="Záznam testu nebyl nalezen.")
         if ex["version_status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, výsledky již nelze měnit.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, výsledky už nejde měnit.")
 
         is_blind_hidden = bool(ex["double_check_enabled"]) and int(ex["exec_count"]) == 1
         if is_blind_hidden and int(ex["executed_by_user_id"]) != int(current_user["id"]):
             raise HTTPException(
                 status_code=403,
-                detail="Výsledek je skrytý v režimu dvojí slepé kontroly. Může jej upravit pouze autor, dokud test nedokončí oba testeři.",
+                detail="Výsledek je skrytý, dokud test nedokončí i druhý tester. Do té doby ho může změnit jen autor.",
             )
 
         vs_id = int(ex["version_scenario_id"])
@@ -400,16 +400,16 @@ def reclassify_blocker(
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
         if version_row["status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, blokr nelze překvalifikovat.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, závažnost chyby už nejde měnit.")
         if item["is_blind_hidden"]:
             raise HTTPException(
                 status_code=400,
-                detail="Nelze překvalifikovat blokr, dokud není dokončena dvojí slepá kontrola.",
+                detail="Závažnost chyby půjde změnit, až test dokončí i druhý tester.",
             )
         if item["effective_status"] != "failed":
             raise HTTPException(
                 status_code=400,
-                detail="Překvalifikovat blokr lze pouze u scénáře s výsledkem Neúspěšný.",
+                detail="Závažnost jde změnit jen u neúspěšného testu.",
             )
 
         old_blocker = bool(item["effective_is_blocker"])
@@ -459,14 +459,14 @@ def resolve_conflict(
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
         if version_row["status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, rozpor již nelze rozhodnout.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, rozpor už nejde rozhodnout.")
         if not item["has_conflict"] or item["effective_status"] != "conflict":
-            raise HTTPException(status_code=400, detail="Tento scénář nemá otevřený rozpor k rozhodnutí.")
+            raise HTTPException(status_code=400, detail="Tento rozpor už někdo rozhodl. Obnovte stránku.")
         if not item["viewer_can_resolve_conflict"]:
             label = item["conflict_decider_label"] or "oprávněný tester"
             raise HTTPException(
                 status_code=403,
-                detail=f"Tento rozpor může rozhodnout pouze: {label}.",
+                detail=f"Tento rozpor může rozhodnout jen {label[:1].lower() + label[1:]}.",
             )
 
         note_val = payload.note.strip() or payload.reason.strip()
@@ -520,15 +520,15 @@ async def upload_attachment(
 ) -> dict[str, Any]:
     data = await file.read()
     if len(data) == 0:
-        raise HTTPException(status_code=400, detail="Nahraný soubor je prázdný.")
+        raise HTTPException(status_code=400, detail="Soubor je prázdný. Vyberte jiný.")
     if len(data) > MAX_ATTACHMENT_BYTES:
-        raise HTTPException(status_code=400, detail="Maximální velikost obrázku je 10 MB.")
+        raise HTTPException(status_code=400, detail="Obrázek je větší než 10 MB. Zmenšete ho a přiložte znovu.")
 
     content_type = (file.content_type or "").lower()
     if content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
             status_code=400,
-            detail="Povolené jsou pouze obrázky (PNG, JPEG, WEBP, GIF).",
+            detail="Soubor není obrázek. Přiložit jde PNG, JPEG, WEBP nebo GIF.",
         )
 
     try:
@@ -537,7 +537,7 @@ async def upload_attachment(
     except (UnidentifiedImageError, OSError, ValueError):
         raise HTTPException(
             status_code=400,
-            detail="Soubor není platný obrázek.",
+            detail="Obrázek je poškozený a nejde otevřít. Vyberte jiný.",
         )
 
     with db_session() as conn:
@@ -555,16 +555,16 @@ async def upload_attachment(
         if ex is None:
             raise HTTPException(status_code=404, detail="Záznam testu nebyl nalezen.")
         if ex["version_status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, přílohy nelze přidávat.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, snímky už nejde přidávat.")
 
         is_owner = int(ex["executed_by_user_id"]) == int(current_user["id"])
         is_blind_hidden = bool(ex["double_check_enabled"]) and int(ex["exec_count"]) == 1
         if is_blind_hidden and not is_owner:
-            raise HTTPException(status_code=403, detail="Záznam je skrytý v režimu dvojí slepé kontroly.")
+            raise HTTPException(status_code=403, detail="Test je skrytý, dokud ho nedokončí i druhý tester.")
         if not (is_owner or current_user["can_edit_confirmed_results"]):
             raise HTTPException(
                 status_code=403,
-                detail="Přílohy může přidávat autor testu nebo uživatel s právem měnit potvrzené výsledky.",
+                detail="Snímky může přidávat autor testu nebo uživatel, který smí měnit výsledky.",
             )
 
         ext = EXT_MAP[content_type]
@@ -608,15 +608,15 @@ def get_attachment(
     with db_session() as conn:
         allowed, row = can_view_attachment(conn, attachment_id, current_user)
         if row is None:
-            raise HTTPException(status_code=404, detail="Příloha nebyla nalezena.")
+            raise HTTPException(status_code=404, detail="Snímek už neexistuje.")
         if not allowed:
             raise HTTPException(
                 status_code=403,
-                detail="Příloha je do dokončení dvojí slepé kontroly skrytá.",
+                detail="Snímek je skrytý, dokud test nedokončí i druhý tester.",
             )
         file_path = get_upload_dir() / row["stored_filename"]
         if not file_path.is_file():
-            raise HTTPException(status_code=404, detail="Soubor přílohy nebyl na disku nalezen.")
+            raise HTTPException(status_code=404, detail="Soubor snímku na serveru chybí. Obraťte se na administrátora aplikace.")
         return FileResponse(
             path=str(file_path),
             media_type=row["content_type"],
@@ -644,16 +644,16 @@ def delete_attachment(
             (attachment_id,),
         ).fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="Příloha nebyla nalezena.")
+            raise HTTPException(status_code=404, detail="Snímek už neexistuje.")
         if row["version_status"] != "open":
-            raise HTTPException(status_code=400, detail="Verze je uzamčená, přílohy nelze mazat.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, snímky už nejde odebírat.")
 
         is_owner = int(row["executed_by_user_id"]) == int(current_user["id"])
         is_blind_hidden = bool(row["double_check_enabled"]) and int(row["exec_count"]) == 1
         if is_blind_hidden and not is_owner:
-            raise HTTPException(status_code=403, detail="Příloha je skrytá v režimu dvojí slepé kontroly.")
+            raise HTTPException(status_code=403, detail="Snímek je skrytý, dokud test nedokončí i druhý tester.")
         if not (is_owner or current_user["can_edit_confirmed_results"]):
-            raise HTTPException(status_code=403, detail="Nemáte oprávnění smazat tuto přílohu.")
+            raise HTTPException(status_code=403, detail="Snímek může odebrat jen autor testu nebo uživatel, který smí měnit výsledky.")
 
         conn.execute("DELETE FROM test_attachments WHERE id = ?", (attachment_id,))
         stored = row["stored_filename"]

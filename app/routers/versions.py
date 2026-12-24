@@ -60,18 +60,18 @@ def _validate_delegates(
     if slot1_del is not None and slot2_del is not None and int(slot1_del) == int(slot2_del):
         raise HTTPException(
             status_code=400,
-            detail="Ad hoc delegát pro slot 1 (hlavní tester) a slot 2 (zástup) nemůže být táž osoba.",
+            detail="Hlavního testera a zástup nemůže nahradit stejná osoba. Vyberte dva různé uživatele.",
         )
     for uid in (slot1_del, slot2_del):
         if uid is None:
             continue
         u = conn.execute("SELECT id, full_name, is_active FROM users WHERE id = ?", (int(uid),)).fetchone()
         if u is None:
-            raise HTTPException(status_code=400, detail="Zvolený delegovaný uživatel nebyl nalezen.")
+            raise HTTPException(status_code=400, detail="Vybraný delegát už neexistuje. Vyberte jiného.")
         if not u["is_active"]:
             raise HTTPException(
                 status_code=400,
-                detail=f"Delegovaný uživatel {u['full_name']} je deaktivován.",
+                detail=f"{u['full_name']} má deaktivovaný účet. Vyberte jiného delegáta.",
             )
 
 
@@ -89,12 +89,12 @@ def _check_delegate_conflict_with_execs(
         if int(ex["slot"]) == 1 and slot2_del is not None and int(slot2_del) == int(ex["executed_by_user_id"]):
             raise HTTPException(
                 status_code=400,
-                detail="Nelze delegovat uživatele do slotu 2, protože již provedl první část tohoto testu (slot 1).",
+                detail="Tento uživatel už test provedl za hlavního testera. Místo zástupu vyberte někoho jiného.",
             )
         if int(ex["slot"]) == 2 and slot1_del is not None and int(slot1_del) == int(ex["executed_by_user_id"]):
             raise HTTPException(
                 status_code=400,
-                detail="Nelze delegovat uživatele do slotu 1, protože již provedl druhou část tohoto testu (slot 2).",
+                detail="Tento uživatel už test provedl za zástup. Místo hlavního testera vyberte někoho jiného.",
             )
 
 
@@ -294,7 +294,7 @@ def create_version(
     if not VERSION_NUM_RE.match(vnum):
         raise HTTPException(
             status_code=400,
-            detail="Číslo verze musí být přesně třímístné číslo (například 678).",
+            detail="Číslo verze musí mít přesně tři číslice, například 678.",
         )
 
     now_iso = now_utc_iso()
@@ -319,7 +319,7 @@ def create_version(
             if payload.parent_version_id is None:
                 raise HTTPException(
                     status_code=400,
-                    detail="U přírůstkové verze je nutné vybrat nadřazenou hlavní verzi.",
+                    detail="Vyberte hlavní verzi, kterou přírůstková verze opravuje.",
                 )
             parent = conn.execute(
                 "SELECT * FROM versions WHERE id = ? AND kind = 'main'",
@@ -333,14 +333,14 @@ def create_version(
             if parent["status"] != "open":
                 raise HTTPException(
                     status_code=400,
-                    detail="Přírůstkovou verzi lze založit pouze k otevřené hlavní verzi.",
+                    detail="Hlavní verze už je uzavřená. Přírůstkovou verzi jde založit jen k otevřené.",
                 )
             parent_id = int(parent["id"])
             unique_sids = list(dict.fromkeys(int(sid) for sid in payload.scenario_ids))
             if not unique_sids:
                 raise HTTPException(
                     status_code=400,
-                    detail="Vyberte alespoň jeden testovací scénář pro přírůstkovou verzi.",
+                    detail="Vyberte alespoň jeden scénář, který se má otestovat.",
                 )
             ph = ",".join("?" for _ in unique_sids)
             valid_rows = conn.execute(
@@ -351,7 +351,7 @@ def create_version(
             if len(valid_set) != len(unique_sids):
                 raise HTTPException(
                     status_code=400,
-                    detail="Některý z vybraných scénářů neexistuje nebo je archivován.",
+                    detail="Některý z vybraných scénářů mezitím někdo archivoval. Zavřete okno a vyberte scénáře znovu.",
                 )
             target_sids = unique_sids
 
@@ -368,7 +368,7 @@ def create_version(
         except sqlite3.IntegrityError:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Verze {vnum} již existuje.",
+                detail=f"Verze {vnum} už existuje. Zadejte jiné číslo.",
             )
         vid = int(cur.lastrowid)
 
@@ -400,15 +400,15 @@ def update_incremental_scope(
         if vr is None:
             raise HTTPException(status_code=404, detail="Verze nebyla nalezena.")
         if vr["status"] != "open":
-            raise HTTPException(status_code=400, detail="Rozsah lze měnit pouze u otevřené verze.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, scénáře v ní už nejde měnit.")
         if vr["kind"] != "incremental":
-            raise HTTPException(status_code=400, detail="Rozsah scénářů lze ručně měnit pouze u přírůstkové verze.")
+            raise HTTPException(status_code=400, detail="Scénáře jde vybírat jen u přírůstkové verze. Hlavní verze obsahuje všechny.")
 
         target_sids = list(dict.fromkeys(int(x) for x in payload.scenario_ids))
         if not target_sids:
             raise HTTPException(
                 status_code=400,
-                detail="Přírůstková verze musí obsahovat alespoň jeden scénář.",
+                detail="Vyberte alespoň jeden scénář, který se má otestovat.",
             )
         ph = ",".join("?" for _ in target_sids)
         valid_rows = conn.execute(
@@ -417,7 +417,7 @@ def update_incremental_scope(
         ).fetchall()
         group_by_sid = {int(r["id"]): int(r["group_id"]) for r in valid_rows}
         if len(group_by_sid) != len(target_sids):
-            raise HTTPException(status_code=400, detail="Některý z vybraných scénářů neexistuje nebo je archivován.")
+            raise HTTPException(status_code=400, detail="Některý z vybraných scénářů mezitím někdo archivoval. Zavřete okno a vyberte scénáře znovu.")
 
         existing_rows = conn.execute(
             """
@@ -437,7 +437,7 @@ def update_incremental_scope(
                 if int(row["exec_count"]) > 0:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Scénář „{row['title']}“ již obsahuje zaznamenaný test a nelze jej z verze odebrat.",
+                        detail=f"Scénář „{row['title']}“ už někdo otestoval, z verze ho nejde odebrat.",
                     )
                 conn.execute("DELETE FROM version_scenarios WHERE id = ?", (int(row["id"]),))
 
@@ -484,14 +484,14 @@ def transition_version_status(
         if not approved_by:
             raise HTTPException(
                 status_code=400,
-                detail="Při označení verze za nasazenou je nutné vyplnit jméno schvalovatele.",
+                detail="Vyplňte, kdo nasazení schválil.",
             )
         try:
             date.fromisoformat(approved_at)
         except ValueError:
             raise HTTPException(
                 status_code=400,
-                detail="Datum schválení musí být platné datum ve formátu RRRR-MM-DD.",
+                detail="Vyberte platné datum schválení.",
             )
 
     with db_session() as conn:
@@ -501,7 +501,7 @@ def transition_version_status(
         if vr["status"] != "open":
             raise HTTPException(
                 status_code=400,
-                detail="Stav lze změnit pouze u otevřené verze. Uzavřená verze je uzamčená.",
+                detail="Verze je uzavřená, její stav už nejde změnit.",
             )
 
         conn.execute(
@@ -566,7 +566,7 @@ def update_version_group_settings(
         if vr is None:
             raise HTTPException(status_code=404, detail="Verze nebyla nalezena.")
         if vr["status"] != "open":
-            raise HTTPException(status_code=400, detail="Nastavení nelze měnit u uzamčené verze.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, přiřazení testerů už nejde měnit.")
 
         gr = conn.execute("SELECT id FROM test_groups WHERE id = ?", (group_id,)).fetchone()
         if gr is None:
@@ -650,7 +650,7 @@ def update_version_scenario_settings(
         if vs is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
         if vs["version_status"] != "open":
-            raise HTTPException(status_code=400, detail="Nastavení nelze měnit u uzamčené verze.")
+            raise HTTPException(status_code=400, detail="Verze je uzavřená, přiřazení testerů už nejde měnit.")
 
         _validate_delegates(conn, payload.slot1_delegate_user_id, payload.slot2_delegate_user_id)
         _check_delegate_conflict_with_execs(

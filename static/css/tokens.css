@@ -1,0 +1,109 @@
+/* Release Manager — designové tokeny.
+   Jediné místo, kde smí být zapsaná konkrétní barva, velikost písma nebo stín.
+   Popis a pravidla použití: docs/design-system.md */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/static/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/static/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("/static/fonts/atkinson-hyperlegible-mono-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+1E00-1E9F;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("/static/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC;
+}
+
+:root {
+  /* Papír a linky: světlá zeleň předtištěného tiskopisu */
+  --paper: #FFFFFF;
+  --paper-form: #F0F5F2;
+  --paper-shade: #E3EBE6;
+  --line: #CFDAD3;
+  --line-control: #768A7F;
+
+  /* Inkoust */
+  --ink: #16231D;
+  --ink-soft: #43544B;
+  --ink-faint: #56675E;
+
+  /* Propiska: všechno, na co se dá kliknout */
+  --pen: #2B3FAE;
+  --pen-strong: #1F2F8A;
+  --pen-soft: #E8EBFA;
+  --on-pen: #FFFFFF;
+
+  /* Výsledky testů. Nepoužívat jako dekoraci. */
+  --ok: #176B42;
+  --ok-strong: #0F5232;
+  --ok-soft: #DFF2E6;
+  --ok-line: #7DB896;
+  --bad: #B3202A;
+  --bad-strong: #8E161F;
+  --bad-soft: #FCE9E8;
+  --bad-line: #DE9A98;
+  --wait: #7A4B00;
+  --wait-solid: #B86E00;
+  --wait-soft: #FFF1CF;
+  --wait-line: #DBAE55;
+  --on-solid: #FFFFFF;
+
+  /* Písmo */
+  --font: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, Consolas, monospace;
+  --text-s: 0.8125rem;   /* 13 px, nejmenší povolená velikost */
+  --text-m: 0.9375rem;   /* 15 px, základ */
+  --text-l: 1.125rem;    /* 18 px, názvy skupin a scénářů */
+  --text-xl: 1.4375rem;  /* 23 px, nadpis stránky */
+  --text-2xl: 2.125rem;  /* 34 px, jen závěr na přehledu a přihlášení */
+  --leading: 1.5;
+  --leading-tight: 1.2;
+
+  /* Mezery, krok 4 px */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+
+  /* Zaoblení roste s velikostí prvku */
+  --radius-cell: 3px;
+  --radius-control: 6px;
+  --radius-sheet: 8px;
+  --radius-dialog: 12px;
+
+  /* Stín mají jen vrstvy nad stránkou */
+  --shadow-layer: 0 24px 60px rgb(22 35 29 / 0.26);
+  --scrim: rgb(22 35 29 / 0.5);
+  --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--pen);
+
+  /* Políčko scénáře */
+  --cell-s: 20px;
+  --cell-m: 28px;
+  --cell-l: 60px;
+
+  --control-h: 38px;
+  --control-h-s: 32px;
+  --sidebar-w: 236px;
+  --quick: 140ms;
+  --stroke: 320ms;
+}

@@ -90,12 +90,12 @@ def create_user(
     if not username or " " in username:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uživatelské jméno nesmí obsahovat mezery.",
+            detail="Uživatelské jméno napište bez mezer.",
         )
     if not (payload.is_admin or payload.is_tester or payload.is_supervisor):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vyberte alespoň jednu roli (Administrátor, Tester nebo Dohled).",
+            detail="Vyberte alespoň jednu roli.",
         )
     validate_password_policy(payload.password)
     now_iso = now_utc_iso()
@@ -127,7 +127,7 @@ def create_user(
         except sqlite3.IntegrityError:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Uživatel '{username}' již existuje.",
+                detail=f"Uživatelské jméno {username} už někdo používá. Zvolte jiné.",
             )
         row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
     return {"user": user_row_to_dict(row)}
@@ -159,18 +159,18 @@ def update_user(
             if not new_is_admin:
                 raise HTTPException(
                     status_code=400,
-                    detail="Nemůžete odebrat roli Administrátor vlastnímu účtu.",
+                    detail="Vlastnímu účtu nemůžete odebrat roli administrátor. Požádejte jiného administrátora.",
                 )
             if not new_is_active:
                 raise HTTPException(
                     status_code=400,
-                    detail="Nemůžete deaktivovat vlastní účet.",
+                    detail="Vlastní účet nemůžete deaktivovat. Požádejte jiného administrátora.",
                 )
 
         if not (new_is_admin or new_is_tester or new_is_supervisor):
             raise HTTPException(
                 status_code=400,
-                detail="Uživatel musí mít alespoň jednu roli.",
+                detail="Vyberte alespoň jednu roli.",
             )
 
         conn.execute(

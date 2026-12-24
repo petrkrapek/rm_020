@@ -55,7 +55,7 @@ def _validate_tester_matrix(
     if lead_tester_id is not None and int(lead_tester_id) in unique_deputies:
         raise HTTPException(
             status_code=400,
-            detail="Hlavní tester nemůže být zároveň zástupcem téže skupiny.",
+            detail="Hlavní tester nemůže být zároveň zástupem téže skupiny. Zrušte jednu z voleb.",
         )
 
     to_check = list(unique_deputies)
@@ -72,16 +72,16 @@ def _validate_tester_matrix(
         for uid in to_check:
             u = found.get(uid)
             if u is None:
-                raise HTTPException(status_code=400, detail="Zvolený tester nebyl nalezen.")
+                raise HTTPException(status_code=400, detail="Vybraný tester už neexistuje. Vyberte jiného.")
             if not u["is_active"]:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Uživatel {u['full_name']} je deaktivován.",
+                    detail=f"{u['full_name']} má deaktivovaný účet. Vyberte jiného testera.",
                 )
             if not u["is_tester"]:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Uživatel {u['full_name']} nemá roli Tester.",
+                    detail=f"{u['full_name']} nemá roli tester. Přidejte ji v části Uživatelé.",
                 )
     return unique_deputies
 
@@ -331,7 +331,7 @@ def create_scenario(
             if not current_user["is_tester"]:
                 raise HTTPException(
                     status_code=403,
-                    detail="Scénáře smí přidávat pouze Administrátor nebo Tester své skupiny.",
+                    detail="Scénáře může přidávat jen administrátor nebo tester skupiny.",
                 )
             dep_row = conn.execute(
                 "SELECT 1 FROM group_deputies WHERE group_id = ? AND user_id = ?",
@@ -341,7 +341,7 @@ def create_scenario(
             if not (is_lead or dep_row is not None):
                 raise HTTPException(
                     status_code=403,
-                    detail="Tester smí přidávat scénáře pouze do skupiny, kde je hlavním testerem nebo zástupcem.",
+                    detail="Scénáře můžete přidávat jen do skupin, kde jste hlavní tester nebo zástup.",
                 )
 
         cur = conn.execute(
@@ -420,7 +420,7 @@ def update_scenario(
         if sr is None:
             raise HTTPException(status_code=404, detail="Scénář nebyl nalezen.")
         if sr["is_archived"]:
-            raise HTTPException(status_code=400, detail="Archivovaný scénář nelze upravovat.")
+            raise HTTPException(status_code=400, detail="Scénář je archivovaný, upravit ho nejde.")
 
         conn.execute(
             """

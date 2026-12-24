@@ -3,16 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Release Manager (RM) — NIS Chameleon</title>
-  <meta name="description" content="Interní webová aplikace pro evidenci testování nových verzí NIS Chameleon před nasazením." />
+  <title>Release Manager, NIS Chameleon</title>
+  <meta name="description" content="Evidence testování nových verzí NIS Chameleon před nasazením." />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="preload" href="/static/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
   <div id="app"></div>
-  <div id="modal-root"></div>
   <div id="drawer-root"></div>
+  <div id="modal-root"></div>
   <div id="lightbox-root"></div>
-  <div id="toast-root" aria-live="polite"></div>
+  <div id="toast-root" role="status" aria-live="polite"></div>
   <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

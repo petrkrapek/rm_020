@@ -33,8 +33,8 @@ RESULT_LABELS = {
 ROLE_LABELS = {
     "lead": "Hlavní tester",
     "deputy": "Zástup",
-    "delegate_lead": "Ad hoc delegát (za hlavního)",
-    "delegate_deputy": "Ad hoc delegát (za zástup)",
+    "delegate_lead": "Delegát za hlavního testera",
+    "delegate_deputy": "Delegát za zástup",
 }
 
 

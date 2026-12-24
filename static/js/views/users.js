@@ -1,57 +1,70 @@
 import { api } from "../api.js";
-import { esc, generatePassword, openModal, roleBadgesHtml, toast } from "../ui.js";
+import { bindPasswordHint, errorNotice, esc, generatePassword, keepFocus, openModal, roleTags, tag, toast } from "../ui.js";
+
+function rolesFieldset(prefix, u = { is_tester: true }, isSelf = false) {
+  return `
+    <div class="field">
+      <span class="field-label">Role</span>
+      <div class="choice-box">
+        <label class="check"><input type="checkbox" id="${prefix}-r-admin" ${u.is_admin ? "checked" : ""} ${isSelf ? "disabled" : ""} /> <span><strong>Administrátor</strong> spravuje verze, scénáře, testery a uživatele</span></label>
+        <label class="check"><input type="checkbox" id="${prefix}-r-tester" ${u.is_tester ? "checked" : ""} /> <span><strong>Tester</strong> testuje scénáře svých skupin</span></label>
+        <label class="check"><input type="checkbox" id="${prefix}-r-sup" ${u.is_supervisor ? "checked" : ""} /> <span><strong>Dohled</strong> vidí přehled verze a stahuje PDF report</span></label>
+      </div>
+      ${isSelf ? `<div class="field-hint">Vlastní účet nemůžete zbavit role administrátor ani deaktivovat.</div>` : ""}
+    </div>
+    <label class="check"><input type="checkbox" id="${prefix}-can-edit" ${u.can_edit_confirmed_results ? "checked" : ""} /> <span>Smí měnit už uložené výsledky testů (změny zůstávají v historii)</span></label>
+  `;
+}
+
+function passwordField(id) {
+  return `
+    <div class="field">
+      <label for="${id}">Heslo</label>
+      <div class="input-group">
+        <input id="${id}" class="input mono" type="text" required autocomplete="new-password" spellcheck="false" aria-describedby="${id}-hint" />
+        <button type="button" class="btn" id="${id}-gen">Vygenerovat</button>
+      </div>
+      <div class="field-hint" id="${id}-hint"></div>
+    </div>
+  `;
+}
+
+function bindPasswordField(root, id) {
+  const input = root.querySelector(`#${id}`);
+  const sync = bindPasswordHint(input, root.querySelector(`#${id}-hint`));
+  root.querySelector(`#${id}-gen`).addEventListener("click", () => {
+    input.value = generatePassword(16);
+    sync();
+  });
+  return input;
+}
 
 function openCreateUserModal(onSaved) {
   openModal({
-    title: "Nový lokální uživatelský účet",
+    title: "Nový uživatel",
     bodyHtml: `
       <div id="usr-err"></div>
-      <div class="form-grid">
-        <div class="field">
-          <label for="u-login">Uživatelské jméno *</label>
-          <input id="u-login" class="input" required placeholder="např. novak" autocomplete="off" />
+      <form id="usr-form" class="stack" novalidate>
+        <div class="form-grid">
+          <div class="field">
+            <label for="u-name">Celé jméno</label>
+            <input id="u-name" class="input" required placeholder="např. Bc. Jan Novák" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="u-login">Uživatelské jméno</label>
+            <input id="u-login" class="input" required placeholder="např. novak" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          </div>
         </div>
-        <div class="field">
-          <label for="u-name">Celé jméno *</label>
-          <input id="u-name" class="input" required placeholder="např. Bc. Jan Novák" />
-        </div>
-      </div>
-      <div class="field">
-        <label for="u-pw">Heslo (nejméně 12 znaků) *</label>
-        <div style="display:flex; gap:6px;">
-          <input id="u-pw" class="input mono" type="text" required minlength="12" placeholder="Min. 12 znaků" autocomplete="new-password" />
-          <button type="button" class="btn btn-sm" id="u-gen-pw">Vygenerovat</button>
-        </div>
-        <div class="form-hint" id="u-pw-hint">Minimálně 12 znaků.</div>
-      </div>
-      <div class="field">
-        <span class="field-label">Role (lze kombinovat) *</span>
-        <div style="display:flex; flex-direction:column; gap:7px; padding:10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-alt);">
-          <label class="checkbox-row"><input type="checkbox" id="u-r-admin" /> <span><strong>Administrátor</strong> — správa verzí, uživatelů, matice, blokrů a exportu</span></label>
-          <label class="checkbox-row"><input type="checkbox" id="u-r-tester" checked /> <span><strong>Tester</strong> — testování scénářů svých skupin</span></label>
-          <label class="checkbox-row"><input type="checkbox" id="u-r-sup" /> <span><strong>Dohled</strong> — náhled na dashboard a export PDF reportu</span></label>
-        </div>
-      </div>
-      <div style="display:flex; flex-direction:column; gap:7px;">
-        <label class="checkbox-row"><input type="checkbox" id="u-can-edit" /> Povolit změnu již potvrzeného výsledku testu (ukládá se do historie)</label>
-        <label class="checkbox-row"><input type="checkbox" id="u-must-chg" /> Vyžadovat změnu hesla po prvním přihlášení</label>
-      </div>
+        ${passwordField("u-pw")}
+        <label class="check"><input type="checkbox" id="u-must-chg" /> <span>Při prvním přihlášení si uživatel zvolí vlastní heslo</span></label>
+        ${rolesFieldset("u")}
+      </form>
     `,
-    footerHtml: `<button class="btn" data-close="1">Zrušit</button><button class="btn btn-primary" id="u-save">Vytvořit účet</button>`,
+    footerHtml: `<button type="button" class="btn" data-close="1">Zrušit</button><button type="submit" form="usr-form" class="btn btn-primary">Vytvořit účet</button>`,
     onMount(root, close) {
-      const pwInp = root.querySelector("#u-pw");
-      const pwHint = root.querySelector("#u-pw-hint");
-      const syncHint = () => {
-        const len = pwInp.value.length;
-        pwHint.textContent = len >= 12 ? `Délka hesla: ${len} znaků (v pořádku).` : `Délka hesla: ${len}/12 znaků.`;
-        pwHint.style.color = len >= 12 ? "var(--ok-fg)" : "var(--warn-fg)";
-      };
-      pwInp.addEventListener("input", syncHint);
-      root.querySelector("#u-gen-pw").addEventListener("click", () => {
-        pwInp.value = generatePassword(16);
-        syncHint();
-      });
-      root.querySelector("#u-save").addEventListener("click", async () => {
+      const pwInp = bindPasswordField(root, "u-pw");
+      root.querySelector("#usr-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#usr-err");
         errBox.innerHTML = "";
         try {
@@ -65,11 +78,11 @@ function openCreateUserModal(onSaved) {
             can_edit_confirmed_results: root.querySelector("#u-can-edit").checked,
             must_change_password: root.querySelector("#u-must-chg").checked,
           });
-          toast("Uživatelský účet byl vytvořen.", "ok");
+          toast("Účet je vytvořený.", "ok");
           close();
           await onSaved();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -79,27 +92,22 @@ function openCreateUserModal(onSaved) {
 function openEditUserModal(u, currentUserId, onSaved) {
   const isSelf = u.id === currentUserId;
   openModal({
-    title: `Upravit účet: ${u.username}`,
+    title: `Upravit účet ${u.username}`,
     bodyHtml: `
       <div id="ue-err"></div>
-      <div class="field">
-        <label for="ue-name">Celé jméno</label>
-        <input id="ue-name" class="input" value="${esc(u.full_name)}" />
-      </div>
-      <div class="field">
-        <span class="field-label">Role</span>
-        <div style="display:flex; flex-direction:column; gap:7px; padding:10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-alt);">
-          <label class="checkbox-row"><input type="checkbox" id="ue-r-admin" ${u.is_admin ? "checked" : ""} ${isSelf ? "disabled" : ""} /> Administrátor</label>
-          <label class="checkbox-row"><input type="checkbox" id="ue-r-tester" ${u.is_tester ? "checked" : ""} /> Tester</label>
-          <label class="checkbox-row"><input type="checkbox" id="ue-r-sup" ${u.is_supervisor ? "checked" : ""} /> Dohled</label>
+      <form id="ue-form" class="stack" novalidate>
+        <div class="field">
+          <label for="ue-name">Celé jméno</label>
+          <input id="ue-name" class="input" value="${esc(u.full_name)}" />
         </div>
-      </div>
-      <label class="checkbox-row"><input type="checkbox" id="ue-can-edit" ${u.can_edit_confirmed_results ? "checked" : ""} /> Povolit změnu potvrzeného výsledku testu</label>
-      <label class="checkbox-row"><input type="checkbox" id="ue-active" ${u.is_active ? "checked" : ""} ${isSelf ? "disabled" : ""} /> Účet je aktivní</label>
+        ${rolesFieldset("ue", u, isSelf)}
+        <label class="check"><input type="checkbox" id="ue-active" ${u.is_active ? "checked" : ""} ${isSelf ? "disabled" : ""} /> <span>Účet je aktivní a uživatel se může přihlásit</span></label>
+      </form>
     `,
-    footerHtml: `<button class="btn" data-close="1">Zrušit</button><button class="btn btn-primary" id="ue-save">Uložit změny</button>`,
+    footerHtml: `<button type="button" class="btn" data-close="1">Zrušit</button><button type="submit" form="ue-form" class="btn btn-primary">Uložit změny</button>`,
     onMount(root, close) {
-      root.querySelector("#ue-save").addEventListener("click", async () => {
+      root.querySelector("#ue-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#ue-err");
         errBox.innerHTML = "";
         try {
@@ -111,11 +119,11 @@ function openEditUserModal(u, currentUserId, onSaved) {
             can_edit_confirmed_results: root.querySelector("#ue-can-edit").checked,
             is_active: root.querySelector("#ue-active").checked,
           });
-          toast("Účet byl aktualizován.", "ok");
+          toast("Změny účtu jsou uložené.", "ok");
           close();
           await onSaved();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -124,24 +132,20 @@ function openEditUserModal(u, currentUserId, onSaved) {
 
 function openResetPasswordModal(u, onSaved) {
   openModal({
-    title: `Obnova hesla: ${u.full_name}`,
+    title: `Nastavit nové heslo: ${u.full_name}`,
     bodyHtml: `
-      <div class="banner banner-info small">Obnova hesla okamžitě ukončí všechna předchozí přihlášení tohoto uživatele.</div>
+      <p>Uživatel bude hned odhlášen ze všech zařízení a přihlásí se až novým heslem.</p>
       <div id="rp-err"></div>
-      <div class="field">
-        <label for="rp-pw">Nové heslo (nejméně 12 znaků) *</label>
-        <div style="display:flex; gap:6px;">
-          <input id="rp-pw" class="input mono" type="text" required minlength="12" placeholder="Min. 12 znaků" autocomplete="new-password" />
-          <button type="button" class="btn btn-sm" id="rp-gen">Vygenerovat</button>
-        </div>
-      </div>
-      <label class="checkbox-row"><input type="checkbox" id="rp-must-chg" checked /> Vyžadovat změnu hesla po přihlášení</label>
+      <form id="rp-form" class="stack" novalidate>
+        ${passwordField("rp-pw")}
+        <label class="check"><input type="checkbox" id="rp-must-chg" checked /> <span>Po přihlášení si uživatel zvolí vlastní heslo</span></label>
+      </form>
     `,
-    footerHtml: `<button class="btn" data-close="1">Zrušit</button><button class="btn btn-primary" id="rp-save">Nastavit nové heslo</button>`,
+    footerHtml: `<button type="button" class="btn" data-close="1">Zrušit</button><button type="submit" form="rp-form" class="btn btn-primary">Nastavit nové heslo</button>`,
     onMount(root, close) {
-      const inp = root.querySelector("#rp-pw");
-      root.querySelector("#rp-gen").addEventListener("click", () => (inp.value = generatePassword(16)));
-      root.querySelector("#rp-save").addEventListener("click", async () => {
+      const inp = bindPasswordField(root, "rp-pw");
+      root.querySelector("#rp-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#rp-err");
         errBox.innerHTML = "";
         try {
@@ -149,11 +153,11 @@ function openResetPasswordModal(u, onSaved) {
             new_password: inp.value,
             must_change_password: root.querySelector("#rp-must-chg").checked,
           });
-          toast(`Heslo uživatele ${u.username} bylo obnoveno.`, "ok");
+          toast(`Nové heslo pro ${u.username} je nastavené.`, "ok");
           close();
           await onSaved();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -164,49 +168,39 @@ export async function renderUsers(container, ctx) {
   const res = await api.get("/api/users");
   const users = res.users || [];
 
-  const reload = () => renderUsers(container, ctx);
+  const reload = () => keepFocus(container, () => renderUsers(container, ctx));
 
   container.innerHTML = `
-    <div class="page-header">
+    <div class="page-head">
       <div>
-        <h1>Uživatelské účty</h1>
-        <p class="page-header-sub">Lokální účty bez AD/SSO. Heslo má nejméně 12 znaků; obnovu hesla a správu rolí řeší výhradně administrátor.</p>
+        <h1>Uživatelé</h1>
+        <p>Účty platí jen v této aplikaci, s nemocničním přihlášením nejsou propojené.</p>
       </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" id="btn-new-user">+ Nový uživatel</button>
-      </div>
+      <button type="button" class="btn btn-primary" id="btn-new-user">Přidat uživatele</button>
     </div>
 
-    <div class="card table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Jméno / Login</th>
-            <th>Role a oprávnění</th>
-            <th>Stav</th>
-            <th class="right">Akce</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${users
-            .map(
-              (u) => `
-              <tr style="${u.is_active ? "" : "opacity:0.6;"}">
-                <td>
-                  <div style="font-weight:600; color:var(--navy);">${esc(u.full_name)}</div>
-                  <div class="tiny muted">@${esc(u.username)}</div>
-                </td>
-                <td><div style="display:flex; flex-wrap:wrap; gap:4px;">${roleBadgesHtml(u)}</div></td>
-                <td>${u.is_active ? `<span class="badge badge-passed">Aktivní</span>` : `<span class="badge badge-not_testable">Deaktivován</span>`}</td>
-                <td class="right" style="white-space:nowrap;">
-                  <button class="btn btn-ghost btn-xs" data-edit-user="${u.id}">Upravit</button>
-                  <button class="btn btn-xs" data-reset-pw="${u.id}">Obnovit heslo</button>
-                </td>
-              </tr>`
-            )
-            .join("")}
-        </tbody>
-      </table>
+    <div class="sheet">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Jméno</th><th>Role</th><th>Stav</th><th><span class="visually-hidden">Akce</span></th></tr></thead>
+          <tbody>
+            ${users
+              .map(
+                (u) => `
+                <tr class="${u.is_active ? "" : "is-archived"}">
+                  <td><strong>${esc(u.full_name)}</strong><div class="small soft">${esc(u.username)}</div></td>
+                  <td data-label="Role"><div class="row">${roleTags(u)}</div></td>
+                  <td data-label="Stav">${u.is_active ? "Aktivní" : tag("Deaktivovaný")}</td>
+                  <td class="actions">
+                    <button type="button" class="btn btn-quiet btn-s" data-edit-user="${u.id}" aria-label="Upravit účet ${esc(u.full_name)}">Upravit</button>
+                    <button type="button" class="btn btn-quiet btn-s" data-reset-pw="${u.id}" aria-label="Nastavit nové heslo pro ${esc(u.full_name)}">Nastavit heslo</button>
+                  </td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 

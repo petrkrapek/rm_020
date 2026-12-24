@@ -44,12 +44,12 @@ def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
         if row is None or not verify_password(payload.password, row["password_hash"]):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Neplatné uživatelské jméno nebo heslo.",
+                detail="Uživatelské jméno nebo heslo nesouhlasí. Zkontrolujte je a zkuste to znovu.",
             )
         if not row["is_active"]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Tento uživatelský účet byl deaktivován.",
+                detail="Účet je deaktivovaný. Obraťte se na administrátora aplikace.",
             )
         raw_token = create_session(conn, int(row["id"]))
         user = user_row_to_dict(row)
@@ -94,7 +94,7 @@ def change_password(
     if payload.new_password == payload.current_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Nové heslo se musí lišit od stávajícího hesla.",
+            detail="Nové heslo je stejné jako současné. Zvolte jiné.",
         )
 
     uid = int(current_user["id"])
@@ -103,7 +103,7 @@ def change_password(
         if row is None or not verify_password(payload.current_password, row["password_hash"]):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Současné heslo není správné.",
+                detail="Současné heslo nesouhlasí. Zadejte ho znovu.",
             )
         conn.execute(
             """

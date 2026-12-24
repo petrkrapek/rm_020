@@ -1,0 +1,18 @@
+services:
+  rm:
+    build: .
+    container_name: release-manager-chameleon
+    ports:
+      - "${RM_PORT:-8080}:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      RM_DATA_DIR: /data
+      RM_ADMIN_USERNAME: "${RM_ADMIN_USERNAME:-admin}"
+      RM_ADMIN_PASSWORD: "${RM_ADMIN_PASSWORD:-ChameleonAdmin2026!}"
+      RM_ADMIN_NAME: "${RM_ADMIN_NAME:-Administrátor RM}"
+      RM_SESSION_HOURS: "${RM_SESSION_HOURS:-12}"
+      RM_COOKIE_SECURE: "${RM_COOKIE_SECURE:-false}"
+      RM_SEED_DEMO: "${RM_SEED_DEMO:-false}"
+      TZ: Europe/Prague
+    restart: unless-stopped

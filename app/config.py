@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+MIN_PASSWORD_LENGTH = 12
+DEADLINE_HOURS = 48
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+SESSION_COOKIE_NAME = "rm_session"
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = BASE_DIR / "static"
+
+
+def get_data_dir() -> Path:
+    return Path(os.environ.get("RM_DATA_DIR", str(BASE_DIR / "data")))
+
+
+def get_db_path() -> Path:
+    explicit = os.environ.get("RM_DB_PATH")
+    if explicit:
+        return Path(explicit)
+    return get_data_dir() / "rm.db"
+
+
+def get_upload_dir() -> Path:
+    explicit = os.environ.get("RM_UPLOAD_DIR")
+    if explicit:
+        return Path(explicit)
+    return get_data_dir() / "uploads"
+
+
+def get_admin_username() -> str:
+    return os.environ.get("RM_ADMIN_USERNAME", "admin").strip() or "admin"
+
+
+def get_admin_password() -> str:
+    return os.environ.get("RM_ADMIN_PASSWORD", "ChameleonAdmin2026!")
+
+
+def get_admin_name() -> str:
+    return os.environ.get("RM_ADMIN_NAME", "Administrátor RM").strip() or "Administrátor RM"
+
+
+def get_session_hours() -> int:
+    try:
+        return max(1, int(os.environ.get("RM_SESSION_HOURS", "12")))
+    except ValueError:
+        return 12
+
+
+def get_cookie_secure() -> bool:
+    return os.environ.get("RM_COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_seed_demo() -> bool:
+    return os.environ.get("RM_SEED_DEMO", "false").strip().lower() in ("1", "true", "yes", "on")

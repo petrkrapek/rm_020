@@ -7,6 +7,11 @@ MIN_PASSWORD_LENGTH = 12
 DEADLINE_HOURS = 48
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+# Největší přijímaný požadavek: jeden snímek a rezerva na obálku formuláře.
+MAX_REQUEST_BYTES = MAX_ATTACHMENT_BYTES + 1024 * 1024
+# Po tolika neúspěšných pokusech ze stejné adresy na stejné jméno se přihlášení na čas zastaví.
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 300
 SESSION_COOKIE_NAME = "rm_session"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -36,7 +41,8 @@ def get_admin_username() -> str:
 
 
 def get_admin_password() -> str:
-    return os.environ.get("RM_ADMIN_PASSWORD", "ChameleonAdmin2026!")
+    """Počáteční heslo administrátora. Nemá výchozí hodnotu, prázdná instalace bez něj nenastartuje."""
+    return os.environ.get("RM_ADMIN_PASSWORD", "")
 
 
 def get_admin_name() -> str:
@@ -52,6 +58,11 @@ def get_session_hours() -> int:
 
 def get_cookie_secure() -> bool:
     return os.environ.get("RM_COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_api_docs() -> bool:
+    """Popis API (/docs, /openapi.json) je vypnutý, dokud ho provozovatel výslovně nezapne."""
+    return os.environ.get("RM_API_DOCS", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 def get_seed_demo() -> bool:

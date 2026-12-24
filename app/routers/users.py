@@ -28,7 +28,8 @@ class CreateUserRequest(BaseModel):
     is_tester: bool = False
     is_supervisor: bool = False
     can_edit_confirmed_results: bool = False
-    must_change_password: bool = False
+    # Heslo od administrátora je dočasné, uživatel si po přihlášení zvolí vlastní.
+    must_change_password: bool = True
 
 
 class UpdateUserRequest(BaseModel):
@@ -42,7 +43,7 @@ class UpdateUserRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     new_password: str = Field(..., max_length=256)
-    must_change_password: bool = False
+    must_change_password: bool = True
 
 
 @router.get("")
@@ -100,7 +101,7 @@ def create_user(
     validate_password_policy(payload.password)
     now_iso = now_utc_iso()
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         try:
             cur = conn.execute(
                 """
@@ -139,7 +140,7 @@ def update_user(
     payload: UpdateUserRequest,
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         existing = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if existing is None:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")
@@ -205,7 +206,7 @@ def reset_password(
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     validate_password_policy(payload.new_password)
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         existing = conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
         if existing is None:
             raise HTTPException(status_code=404, detail="Uživatel nebyl nalezen.")

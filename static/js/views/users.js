@@ -56,7 +56,7 @@ function openCreateUserModal(onSaved) {
           </div>
         </div>
         ${passwordField("u-pw")}
-        <label class="check"><input type="checkbox" id="u-must-chg" /> <span>Při prvním přihlášení si uživatel zvolí vlastní heslo</span></label>
+        <label class="check"><input type="checkbox" id="u-must-chg" checked /> <span>Při prvním přihlášení si uživatel zvolí vlastní heslo</span></label>
         ${rolesFieldset("u")}
       </form>
     `,

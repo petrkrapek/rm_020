@@ -81,7 +81,7 @@ function recordHtml(ex, item, ctx) {
                <div class="stack-s" id="edit-fail-fields-${ex.id}" ${ex.result === "failed" ? "" : "hidden"}>
                  <div class="field">
                    <label for="edit-hd-${ex.id}">Požadavek v helpdesku</label>
-                   <input class="input" id="edit-hd-${ex.id}" placeholder="Odkaz nebo číslo, např. HD-1234" value="${esc(ex.hd_link || "")}" />
+                   <input class="input" id="edit-hd-${ex.id}" type="url" inputmode="url" placeholder="https://helpdesk…/pozadavek/1234" value="${esc(ex.hd_link || "")}" />
                  </div>
                  <label class="check"><input type="checkbox" id="edit-blk-${ex.id}" ${ex.is_blocker ? "checked" : ""} /> <span>Blokr: s touto chybou nejde verzi nasadit</span></label>
                </div>
@@ -204,8 +204,8 @@ export async function openScenarioDrawer(vsId, ctx, onUpdated = null) {
       <section class="dialog-section">
         <h3>Kdo scénář testuje</h3>
         <label class="check">
-          <input type="checkbox" id="drawer-dc-toggle" ${item.double_check_enabled ? "checked" : ""} />
-          <span>Dvojí slepá kontrola: scénář nezávisle otestuje hlavní tester i zástup</span>
+          <input type="checkbox" id="drawer-dc-toggle" ${item.double_check_enabled ? "checked" : ""} ${item.double_check_enabled && item.completed_slots > 0 ? "disabled" : ""} />
+          <span>Dvojí slepá kontrola: scénář nezávisle otestuje hlavní tester i zástup${item.double_check_enabled && item.completed_slots > 0 ? ". Po zapsání výsledku už nejde vypnout." : ""}</span>
         </label>
         <div class="form-grid">
           <div class="field">

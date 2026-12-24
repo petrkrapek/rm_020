@@ -170,6 +170,20 @@ class ReleaseManagerTestSuite(unittest.TestCase):
         # ── 2. Admin login & User management + 12-char policy ───
         admin = self._login("admin", "SuperAdminPass2026!")
 
+        # First admin must choose an own password before anything else is allowed
+        code, me, _ = admin.get("/api/auth/me")
+        self.assertEqual(code, 200)
+        self.assertTrue(me["user"]["must_change_password"])
+        code, _, _ = admin.get("/api/dashboard")
+        self.assertEqual(code, 403)
+        code, _, _ = admin.post(
+            "/api/auth/change-password",
+            {"current_password": "SuperAdminPass2026!", "new_password": "OwnAdminPassword2026!"},
+        )
+        self.assertEqual(code, 200)
+        code, _, _ = admin.get("/api/dashboard")
+        self.assertEqual(code, 200)
+
         # Short password rejected (< 12 chars)
         code, _, _ = admin.post(
             "/api/users",
@@ -186,7 +200,7 @@ class ReleaseManagerTestSuite(unittest.TestCase):
         def mk_user(u: str, name: str, pw: str, **roles: Any) -> int:
             sc, body, _ = admin.post(
                 "/api/users",
-                {"username": u, "full_name": name, "password": pw, **roles},
+                {"username": u, "full_name": name, "password": pw, "must_change_password": False, **roles},
             )
             self.assertEqual(sc, 201, f"Create {u} failed: {body}")
             return int(body["user"]["id"])
@@ -495,13 +509,13 @@ class ReleaseManagerTestSuite(unittest.TestCase):
         self.assertEqual(code, 201)
         code, _, _ = dep_client.post(
             f"/api/version-scenarios/{vs_map[s4]}/execute",
-            {"result": "failed", "hd_link": "HD-555", "is_blocker": False, "note": "Chyba u zástupu"},
+            {"result": "failed", "hd_link": "https://hd.nemocnice.cz/ticket/555", "is_blocker": False, "note": "Chyba u zástupu"},
         )
         self.assertEqual(code, 201)
         # Deputy gets 403 trying to resolve!
         code, _, _ = dep_client.post(
             f"/api/version-scenarios/{vs_map[s4]}/resolve-conflict",
-            {"result": "failed", "hd_link": "HD-555", "note": "Neoprávněné"},
+            {"result": "failed", "hd_link": "https://hd.nemocnice.cz/ticket/555", "note": "Neoprávněné"},
         )
         self.assertEqual(code, 403)
         # Lead succeeds!
@@ -525,7 +539,7 @@ class ReleaseManagerTestSuite(unittest.TestCase):
         # Official deputy runs slot 2 and disagrees
         code, _, _ = dep_client.post(
             f"/api/version-scenarios/{vs_map[s5]}/execute",
-            {"result": "failed", "hd_link": "HD-777", "is_blocker": False, "note": "Zástup: chyba"},
+            {"result": "failed", "hd_link": "https://hd.nemocnice.cz/ticket/777", "is_blocker": False, "note": "Zástup: chyba"},
         )
         self.assertEqual(code, 201)
         # Delegate tries to resolve -> MUST BE 403!
@@ -543,7 +557,7 @@ class ReleaseManagerTestSuite(unittest.TestCase):
         # Official deputy resolves -> 200!
         code, res5, _ = dep_client.post(
             f"/api/version-scenarios/{vs_map[s5]}/resolve-conflict",
-            {"result": "failed", "hd_link": "HD-777", "is_blocker": False, "note": "Rozhodnutí oficiálního zástupu"},
+            {"result": "failed", "hd_link": "https://hd.nemocnice.cz/ticket/777", "is_blocker": False, "note": "Rozhodnutí oficiálního zástupu"},
         )
         self.assertEqual(code, 200)
         self.assertEqual(res5["item"]["effective_status"], "failed")

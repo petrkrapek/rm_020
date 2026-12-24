@@ -47,7 +47,11 @@ def seed_demo_data() -> None:
             )
             return int(cur.lastrowid)
 
-        admin_id = ensure_user("admin", "Administrátor RM", "ChameleonAdmin2026!", 1, 1, 0, 1)
+        # Administrátora zakládá init_db() z RM_ADMIN_PASSWORD. Ukázková data žádný další
+        # administrátorský účet se známým heslem nepřidávají.
+        admin_id = int(
+            conn.execute("SELECT id FROM users WHERE is_admin = 1 ORDER BY id ASC LIMIT 1").fetchone()["id"]
+        )
         novakova_id = ensure_user("novakova", "MUDr. Jana Nováková", "TesterNovakova2026!", 0, 1, 0, 1)
         dvorak_id = ensure_user("dvorak", "Mgr. Tomáš Dvořák", "TesterDvorak2026!", 0, 1, 0, 0)
         svobodova_id = ensure_user("svobodova", "Ing. Eva Svobodová", "TesterSvobodova2026!", 0, 1, 0, 0)

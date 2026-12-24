@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { esc, openModal, roleBadgesHtml, toast } from "./ui.js";
+import { bindPasswordHint, brandMark, closeAllLayers, errorNotice, esc, MIN_PASSWORD, notice, openModal, toast } from "./ui.js";
 import { renderDashboard } from "./views/dashboard.js";
 import { renderQueue } from "./views/queue.js";
 import { renderCatalog } from "./views/catalog.js";
@@ -11,15 +11,6 @@ const state = {
   pendingQueueCount: 0,
   pendingConflictsCount: 0,
   route: "dashboard",
-  sidebarOpen: false,
-};
-
-const ICONS = {
-  dashboard: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>`,
-  queue: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
-  catalog: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
-  versions: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9"/><path d="M12 13v2"/></svg>`,
-  users: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
 };
 
 async function refreshBadges() {
@@ -40,11 +31,9 @@ function updateSidebarBadges() {
   const total = state.pendingQueueCount + state.pendingConflictsCount;
   if (total > 0) {
     qBadge.textContent = String(total);
-    qBadge.className = state.pendingConflictsCount > 0 ? "nav-badge danger" : "nav-badge";
-    qBadge.style.display = "inline-flex";
-  } else {
-    qBadge.style.display = "none";
+    qBadge.className = state.pendingConflictsCount > 0 ? "count count-bad" : "count";
   }
+  qBadge.hidden = total === 0;
 }
 
 function getAllowedRoutes(user) {
@@ -63,48 +52,40 @@ function getAllowedRoutes(user) {
 function navigate(route) {
   const allowed = getAllowedRoutes(state.user);
   state.route = allowed.includes(route) ? route : "dashboard";
-  state.sidebarOpen = false;
   if (location.hash !== `#${state.route}`) {
     history.replaceState(null, "", `#${state.route}`);
   }
   renderShell();
   renderCurrentView();
+  document.getElementById("view-root").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
 }
 
-function renderLogin(errorMsg = "") {
+function renderLogin(errorMsg = "", username = "") {
   const root = document.getElementById("app");
   root.innerHTML = `
-    <div class="login-page">
-      <div class="login-card">
-        <div class="login-brand">
-          <div class="login-brand-row">
-            <div class="brand-mark">RM</div>
-            <div>
-              <h1>Release Manager</h1>
-              <p>Evidence testování verzí NIS Chameleon</p>
-            </div>
-          </div>
-          <p class="tiny" style="opacity:0.75;">Interní aplikace nemocničního IT pro přípravu nasazení nových verzí.</p>
+    <main class="login">
+      <div class="sheet login-sheet stack">
+        ${brandMark()}
+        <div>
+          <h1>Release Manager</h1>
+          <p class="soft">Evidence testování verzí NIS Chameleon</p>
         </div>
-        <form class="login-form" id="login-form">
-          ${errorMsg ? `<div class="form-error">${esc(errorMsg)}</div>` : ""}
+        <form class="stack" id="login-form">
+          ${errorMsg ? errorNotice(errorMsg) : ""}
           <div class="field">
             <label for="login-username">Uživatelské jméno</label>
-            <input id="login-username" class="input" type="text" autocomplete="username" required autofocus placeholder="např. admin" />
+            <input id="login-username" class="input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus value="${esc(username)}" />
           </div>
           <div class="field">
             <label for="login-password">Heslo</label>
-            <input id="login-password" class="input" type="password" autocomplete="current-password" required placeholder="••••••••••••" />
+            <input id="login-password" class="input" type="password" autocomplete="current-password" required />
           </div>
-          <button type="submit" class="btn btn-primary" id="login-submit" style="width:100%; padding:10px 14px; margin-top:4px;">
-            Přihlásit se
-          </button>
+          <button type="submit" class="btn btn-primary btn-wide" id="login-submit">Přihlásit se</button>
         </form>
-        <div class="login-foot">
-          Lokální účty spravuje administrátor aplikace · Heslo má nejméně 12 znaků
-        </div>
+        <p class="small soft">Nemáte účet nebo jste zapomněli heslo? Obraťte se na administrátora aplikace.</p>
       </div>
-    </div>
+    </main>
   `;
 
   document.getElementById("login-form").addEventListener("submit", async (e) => {
@@ -113,7 +94,7 @@ function renderLogin(errorMsg = "") {
     const username = document.getElementById("login-username").value.trim();
     const password = document.getElementById("login-password").value;
     btn.disabled = true;
-    btn.textContent = "Přihlašuji…";
+    btn.textContent = "Přihlašuji vás…";
     try {
       const res = await api.post("/api/auth/login", { username, password });
       state.user = res.user;
@@ -129,7 +110,7 @@ function renderLogin(errorMsg = "") {
         openChangePasswordModal(true);
       }
     } catch (err) {
-      renderLogin(err.message);
+      renderLogin(err.message, username);
       const pw = document.getElementById("login-password");
       if (pw) pw.focus();
     }
@@ -138,60 +119,55 @@ function renderLogin(errorMsg = "") {
 
 function openChangePasswordModal(forced = false) {
   openModal({
-    title: forced ? "Povinná změna hesla" : "Změna hesla",
+    title: forced ? "Zvolte si vlastní heslo" : "Změnit heslo",
     locked: forced,
     bodyHtml: `
-      ${forced ? `<div class="banner banner-warn">Administrátor nastavil dočasné heslo. Před pokračováním si prosím zvolte vlastní heslo (min. 12 znaků).</div>` : ""}
-      <form id="chg-pw-form" style="display:flex; flex-direction:column; gap:12px;">
-        <div id="chg-pw-err"></div>
+      ${forced ? `<p>Přihlásili jste se dočasným heslem od administrátora. Než budete pokračovat, nastavte si vlastní.</p>` : ""}
+      <div id="chg-pw-err"></div>
+      <form id="chg-pw-form" class="stack">
         <div class="field">
-          <label for="cur-pw">Současné heslo</label>
+          <label for="cur-pw">${forced ? "Dočasné heslo" : "Současné heslo"}</label>
           <input id="cur-pw" type="password" class="input" required autocomplete="current-password" />
         </div>
         <div class="field">
-          <label for="new-pw">Nové heslo (nejméně 12 znaků)</label>
-          <input id="new-pw" type="password" class="input" required minlength="12" autocomplete="new-password" />
-          <div class="form-hint" id="new-pw-hint">Zadejte alespoň 12 znaků.</div>
+          <label for="new-pw">Nové heslo</label>
+          <input id="new-pw" type="password" class="input" required autocomplete="new-password" aria-describedby="new-pw-hint" />
+          <div class="field-hint" id="new-pw-hint"></div>
         </div>
         <div class="field">
-          <label for="new-pw2">Potvrzení nového hesla</label>
-          <input id="new-pw2" type="password" class="input" required minlength="12" autocomplete="new-password" />
+          <label for="new-pw2">Nové heslo znovu</label>
+          <input id="new-pw2" type="password" class="input" required autocomplete="new-password" />
         </div>
       </form>
     `,
     footerHtml: `
-      ${forced ? "" : `<button class="btn" data-close="1">Zrušit</button>`}
-      <button class="btn btn-primary" id="chg-pw-save">Uložit nové heslo</button>
+      ${forced ? "" : `<button type="button" class="btn" data-close="1">Zrušit</button>`}
+      <button type="submit" form="chg-pw-form" class="btn btn-primary">Změnit heslo</button>
     `,
     onMount(root, close) {
-      const pwInput = root.querySelector("#new-pw");
-      const hint = root.querySelector("#new-pw-hint");
-      pwInput.addEventListener("input", () => {
-        const len = pwInput.value.length;
-        hint.textContent = len >= 12 ? `Délka hesla: ${len} znaků (v pořádku).` : `Délka hesla: ${len}/12 znaků.`;
-        hint.style.color = len >= 12 ? "var(--ok-fg)" : "var(--warn-fg)";
-      });
-      root.querySelector("#chg-pw-save").addEventListener("click", async () => {
+      bindPasswordHint(root.querySelector("#new-pw"), root.querySelector("#new-pw-hint"));
+      root.querySelector("#chg-pw-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#chg-pw-err");
         errBox.innerHTML = "";
         const cur = root.querySelector("#cur-pw").value;
         const p1 = root.querySelector("#new-pw").value;
         const p2 = root.querySelector("#new-pw2").value;
-        if (p1.length < 12) {
-          errBox.innerHTML = `<div class="form-error">Heslo musí mít nejméně 12 znaků.</div>`;
+        if (p1.length < MIN_PASSWORD) {
+          errBox.innerHTML = errorNotice(`Nové heslo je krátké. Zadejte nejméně ${MIN_PASSWORD} znaků.`);
           return;
         }
         if (p1 !== p2) {
-          errBox.innerHTML = `<div class="form-error">Nová hesla se neshodují.</div>`;
+          errBox.innerHTML = errorNotice("Nová hesla se neshodují. Zadejte je znovu.");
           return;
         }
         try {
           await api.post("/api/auth/change-password", { current_password: cur, new_password: p1 });
           state.user.must_change_password = false;
-          toast("Heslo bylo úspěšně změněno.", "ok");
+          toast("Heslo je změněné.", "ok");
           close();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -206,66 +182,55 @@ function renderShell() {
   const navItem = (id, label, badgeHtml = "") => {
     if (!allowed.includes(id)) return "";
     return `
-      <button class="nav-btn ${state.route === id ? "active" : ""}" data-route="${id}">
-        <span class="nav-btn-left">${ICONS[id]}<span>${esc(label)}</span></span>
-        ${badgeHtml}
+      <button type="button" class="nav-btn" data-route="${id}" ${state.route === id ? `aria-current="page"` : ""}>
+        <span>${esc(label)}</span>${badgeHtml}
       </button>
     `;
   };
 
   const roles = [];
-  if (user.is_admin) roles.push("Administrátor");
-  if (user.is_tester) roles.push("Tester");
-  if (user.is_supervisor) roles.push("Dohled");
+  if (user.is_admin) roles.push("administrátor");
+  if (user.is_tester) roles.push("tester");
+  if (user.is_supervisor) roles.push("dohled");
+  const roleText = roles.join(", ");
 
   const root = document.getElementById("app");
   root.innerHTML = `
     <div class="app-shell">
-      <aside class="sidebar ${state.sidebarOpen ? "open" : ""}" id="sidebar">
-        <div class="sidebar-header">
-          <div class="brand-mark">RM</div>
-          <div class="sidebar-title">
+      <header class="topbar">
+        <button type="button" class="btn btn-s" id="btn-menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+        <strong>Release Manager</strong>
+      </header>
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          ${brandMark()}
+          <div>
             <strong>Release Manager</strong>
             <span>NIS Chameleon</span>
           </div>
         </div>
-        <nav class="sidebar-nav" aria-label="Hlavní navigace">
-          <div class="nav-section-label">Testování</div>
-          ${navItem("dashboard", "Dashboard")}
+        <nav class="nav" aria-label="Hlavní navigace">
+          ${navItem("dashboard", "Přehled verze")}
           ${navItem(
             "queue",
-            "Moje fronta testů",
-            `<span id="nav-queue-badge" class="nav-badge ${state.pendingConflictsCount > 0 ? "danger" : ""}" style="display:${totalQueue > 0 ? "inline-flex" : "none"}">${totalQueue}</span>`
+            "Moje testy",
+            `<span id="nav-queue-badge" class="count ${state.pendingConflictsCount > 0 ? "count-bad" : ""}" ${totalQueue > 0 ? "" : "hidden"}>${totalQueue}</span>`
           )}
           ${navItem("catalog", "Skupiny a scénáře")}
-          ${
-            user.is_admin
-              ? `<div class="nav-section-label">Správa</div>
-                 ${navItem("versions", "Správa verzí")}
-                 ${navItem("users", "Uživatelé")}`
-              : ""
-          }
+          ${user.is_admin ? `<div class="nav-gap"></div>${navItem("versions", "Správa verzí")}${navItem("users", "Uživatelé")}` : ""}
         </nav>
-        <div class="sidebar-footer">
-          <div class="user-box-name" title="${esc(user.full_name)}">${esc(user.full_name)}</div>
-          <div class="user-box-login">@${esc(user.username)}</div>
-          <div class="user-role-pills">
-            ${roles.map((r) => `<span class="role-pill-dark">${esc(r)}</span>`).join("")}
-          </div>
-          <div class="sidebar-actions">
-            <button class="btn" id="btn-change-pw">Heslo</button>
-            <button class="btn" id="btn-logout">Odhlásit</button>
+        <div class="account">
+          <div class="account-name">${esc(user.full_name)}</div>
+          <div class="small soft">${esc(roleText.charAt(0).toUpperCase() + roleText.slice(1))}</div>
+          <div class="row">
+            <button type="button" class="btn btn-quiet btn-s" id="btn-change-pw">Změnit heslo</button>
+            <button type="button" class="btn btn-quiet btn-s" id="btn-logout">Odhlásit se</button>
           </div>
         </div>
       </aside>
+      <div class="nav-scrim" id="nav-scrim"></div>
       <div class="main-area">
-        <div class="mobile-topbar">
-          <div style="display:flex; align-items:center; gap:9px;">
-            <button class="btn btn-xs" id="btn-menu-toggle" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.2);">☰ Menu</button>
-            <strong style="font-size:0.95rem;">Release Manager · NIS Chameleon</strong>
-          </div>
-        </div>
-        <main class="page-content" id="view-root"></main>
+        <main class="page" id="view-root" tabindex="-1"></main>
       </div>
     </div>
   `;
@@ -285,17 +250,24 @@ function renderShell() {
     renderLogin();
   });
   const menuBtn = document.getElementById("btn-menu-toggle");
-  if (menuBtn) {
-    menuBtn.addEventListener("click", () => {
-      document.getElementById("sidebar").classList.toggle("open");
-    });
-  }
+  const setMenu = (open) => {
+    document.getElementById("sidebar").classList.toggle("is-open", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+  };
+  menuBtn.addEventListener("click", () => setMenu(menuBtn.getAttribute("aria-expanded") !== "true"));
+  document.getElementById("nav-scrim").addEventListener("click", () => setMenu(false));
+  document.getElementById("sidebar").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      setMenu(false);
+      menuBtn.focus();
+    }
+  });
 }
 
 async function renderCurrentView() {
   const container = document.getElementById("view-root");
   if (!container) return;
-  container.innerHTML = `<div class="card card-pad muted">Načítám…</div>`;
+  container.innerHTML = `<p class="soft">Načítám…</p>`;
   const ctx = {
     user: state.user,
     navigate,
@@ -315,15 +287,15 @@ async function renderCurrentView() {
       await renderUsers(container, ctx);
     }
   } catch (err) {
-    container.innerHTML = `<div class="banner banner-err"><strong>Chyba načítání:</strong> ${esc(err.message)}</div>`;
+    container.innerHTML = notice("bad", `<div role="alert"><strong>Stránku se nepodařilo načíst.</strong> ${esc(err.message)}</div><button type="button" class="btn" id="view-retry">Zkusit znovu</button>`);
+    container.querySelector("#view-retry").addEventListener("click", renderCurrentView);
   }
 }
 
 window.addEventListener("rm:unauthorized", () => {
   state.user = null;
-  document.getElementById("modal-root").innerHTML = "";
-  document.getElementById("drawer-root").innerHTML = "";
-  renderLogin("Vaše relace vypršela. Přihlaste se prosím znovu.");
+  closeAllLayers();
+  renderLogin("Přihlášení vypršelo. Přihlaste se prosím znovu.");
 });
 
 window.addEventListener("hashchange", () => {

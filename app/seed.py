@@ -328,7 +328,7 @@ def seed_demo_data() -> None:
             """,
             (
                 v678_id,
-                "Opravný balíček dodavatele řešící blokery alergie u generik (HD-4802) a převzetí kritického K+ (HD-4819).",
+                "Opravný balíček dodavatele řešící blokry alergie u generik (HD-4802) a převzetí kritického K+ (HD-4819).",
                 admin_id,
                 _iso(v679_created),
                 _iso(v679_due),

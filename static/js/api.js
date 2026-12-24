@@ -6,6 +6,39 @@ export class ApiError extends Error {
   }
 }
 
+const FIELD_LABELS = {
+  username: "Uživatelské jméno",
+  full_name: "Celé jméno",
+  password: "Heslo",
+  current_password: "Současné heslo",
+  new_password: "Nové heslo",
+  name: "Název skupiny",
+  title: "Název scénáře",
+  description: "Popis",
+  steps: "Postup",
+  expected_result: "Očekávaný výsledek",
+  version_number: "Číslo verze",
+  note: "Poznámka",
+  hd_link: "Požadavek v helpdesku",
+  reason: "Důvod změny",
+  approved_by: "Jméno schvalovatele",
+  approved_at: "Datum schválení",
+};
+
+/** Přeloží anglickou chybu validace (HTTP 422) na větu, podle které jde pole opravit. */
+function validationMessage(d) {
+  const field = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : null;
+  const label = FIELD_LABELS[field] || "Formulář";
+  if (d.type === "string_too_short") {
+    const min = (d.ctx && d.ctx.min_length) || 1;
+    return min > 1 ? `${label}: zadejte alespoň ${min} ${min < 5 ? "znaky" : "znaků"}.` : `${label}: vyplňte toto pole.`;
+  }
+  if (d.type === "string_too_long") {
+    return `${label}: zkraťte text na nejvýše ${d.ctx ? d.ctx.max_length : "povolený počet"} znaků.`;
+  }
+  return `${label}: zkontrolujte zadanou hodnotu.`;
+}
+
 export async function apiRequest(url, options = {}) {
   const opts = {
     credentials: "same-origin",
@@ -23,12 +56,12 @@ export async function apiRequest(url, options = {}) {
   try {
     res = await fetch(url, opts);
   } catch {
-    throw new ApiError("Nelze se spojit se serverem aplikace RM.", 0);
+    throw new ApiError("Server neodpovídá. Zkontrolujte připojení k nemocniční síti a zkuste to znovu.", 0);
   }
 
   const contentType = res.headers.get("content-type") || "";
   if (!res.ok) {
-    let msg = `Chyba požadavku (${res.status})`;
+    let msg = `Server požadavek nezpracoval (chyba ${res.status}). Zkuste to znovu, a pokud se chyba opakuje, kontaktujte administrátora.`;
     let data = null;
     if (contentType.includes("application/json")) {
       try {
@@ -36,7 +69,7 @@ export async function apiRequest(url, options = {}) {
         if (typeof data.detail === "string") {
           msg = data.detail;
         } else if (Array.isArray(data.detail) && data.detail.length > 0) {
-          msg = data.detail.map((d) => d.msg || String(d)).join("; ");
+          msg = data.detail.map(validationMessage).join(" ");
         }
       } catch {
         // keep default

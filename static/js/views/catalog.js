@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { esc, openModal, toast, userOptionsHtml } from "../ui.js";
+import { errorNotice, esc, keepFocus, openModal, plural, tag, toast, userOptionsHtml } from "../ui.js";
 
 const catalogState = {
   includeArchived: false,
@@ -10,49 +10,53 @@ function openGroupModal(existing, testers, onSaved) {
   const depIds = new Set(existing ? existing.deputies.map((d) => d.id) : []);
 
   openModal({
-    title: isEdit ? `Upravit skupinu: ${existing.name}` : "Nová testovací skupina",
+    title: isEdit ? "Upravit skupinu" : "Nová skupina",
     bodyHtml: `
       <div id="grp-err"></div>
-      <div class="field">
-        <label for="grp-name">Název skupiny *</label>
-        <input id="grp-name" class="input" required value="${esc(existing ? existing.name : "")}" placeholder="např. Příjem a evidence pacientů" />
-      </div>
-      <div class="field">
-        <label for="grp-desc">Popis</label>
-        <textarea id="grp-desc" class="textarea" placeholder="Stručný popis oblasti testování…">${esc(existing ? existing.description : "")}</textarea>
-      </div>
-      <div class="form-grid">
+      <form id="grp-form" class="stack" novalidate>
+        <div class="field">
+          <label for="grp-name">Název skupiny</label>
+          <input id="grp-name" class="input" value="${esc(existing ? existing.name : "")}" placeholder="např. Příjem a evidence pacientů" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="grp-desc">Popis (nepovinný)</label>
+          <textarea id="grp-desc" class="textarea">${esc(existing ? existing.description : "")}</textarea>
+        </div>
         <div class="field">
           <label for="grp-lead">Hlavní tester</label>
-          <select id="grp-lead" class="select">${userOptionsHtml(testers, existing && existing.lead_tester ? existing.lead_tester.id : null, "— Vybrat hlavního testera —")}</select>
+          <select id="grp-lead" class="select">${userOptionsHtml(testers, existing && existing.lead_tester ? existing.lead_tester.id : null, "Zatím neurčen")}</select>
         </div>
         <div class="field">
-          <label for="grp-order">Pořadí řazení</label>
-          <input id="grp-order" class="input" type="number" value="${existing ? existing.sort_order : 10}" />
+          <span class="field-label">Zástup</span>
+          ${
+            testers.length === 0
+              ? `<p class="soft">Žádný uživatel nemá roli tester. Přidáte ji v části Uživatelé.</p>`
+              : `<div class="choice-box choice-box-2">${testers
+                  .map(
+                    (t) => `
+                    <label class="check">
+                      <input type="checkbox" name="grp-dep" value="${t.id}" ${depIds.has(t.id) ? "checked" : ""} />
+                      <span>${esc(t.full_name)}</span>
+                    </label>`
+                  )
+                  .join("")}</div>`
+          }
+          <div class="field-hint">Zástup může testovat kdykoli. Hlavní tester nemůže být zároveň zástupem téže skupiny.</div>
         </div>
-      </div>
-      <div class="field">
-        <span class="field-label">Zástupové hlavního testera (mohou testovat kdykoli)</span>
-        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; padding:10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-alt); max-height:190px; overflow-y:auto;">
-          ${testers.length === 0 ? `<div class="tiny muted">Zatím nejsou založeni žádní testeři.</div>` : testers
-            .map(
-              (t) => `
-              <label class="checkbox-row">
-                <input type="checkbox" name="grp-dep" value="${t.id}" ${depIds.has(t.id) ? "checked" : ""} />
-                <span>${esc(t.full_name)} <span class="tiny muted">(@${esc(t.username)})</span></span>
-              </label>`
-            )
-            .join("")}
+        <div class="field">
+          <label for="grp-order">Pořadí v seznamu</label>
+          <input id="grp-order" class="input input-short" type="number" value="${existing ? existing.sort_order : 10}" />
+          <div class="field-hint">Skupiny s nižším číslem jsou výš.</div>
         </div>
-        <div class="form-hint">Hlavní tester nemůže být zároveň označen jako zástup téže skupiny.</div>
-      </div>
+      </form>
     `,
     footerHtml: `
-      <button class="btn" data-close="1">Zrušit</button>
-      <button class="btn btn-primary" id="grp-save">${isEdit ? "Uložit skupinu" : "Založit skupinu"}</button>
+      <button type="button" class="btn" data-close="1">Zrušit</button>
+      <button type="submit" form="grp-form" class="btn btn-primary">${isEdit ? "Uložit skupinu" : "Založit skupinu"}</button>
     `,
     onMount(root, close) {
-      root.querySelector("#grp-save").addEventListener("click", async () => {
+      root.querySelector("#grp-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#grp-err");
         errBox.innerHTML = "";
         const name = root.querySelector("#grp-name").value.trim();
@@ -61,7 +65,7 @@ function openGroupModal(existing, testers, onSaved) {
         const sortOrder = Number(root.querySelector("#grp-order").value) || 0;
         const deputyIds = Array.from(root.querySelectorAll("input[name='grp-dep']:checked")).map((c) => Number(c.value));
         if (!name) {
-          errBox.innerHTML = `<div class="form-error">Název skupiny je povinný.</div>`;
+          errBox.innerHTML = errorNotice("Vyplňte název skupiny.");
           return;
         }
         try {
@@ -74,7 +78,7 @@ function openGroupModal(existing, testers, onSaved) {
               deputy_ids: deputyIds,
               sort_order: sortOrder,
             });
-            toast("Skupina a matice testerů byly uloženy.", "ok");
+            toast("Skupina je uložená.", "ok");
           } else {
             await api.post("/api/groups", {
               name,
@@ -83,12 +87,12 @@ function openGroupModal(existing, testers, onSaved) {
               deputy_ids: deputyIds,
               sort_order: sortOrder,
             });
-            toast("Nová skupina byla založena.", "ok");
+            toast("Skupina je založená.", "ok");
           }
           close();
           await onSaved();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -98,37 +102,43 @@ function openGroupModal(existing, testers, onSaved) {
 function openScenarioModal(group, existing, onSaved) {
   const isEdit = Boolean(existing);
   openModal({
-    title: isEdit ? "Upravit testovací scénář" : `Nový scénář — ${group.name}`,
+    title: isEdit ? "Upravit scénář" : "Nový scénář",
     bodyHtml: `
-      ${!isEdit ? `<div class="banner banner-info small">Scénář přidaný během testování automaticky vstoupí do všech aktuálně otevřených hlavních verzí (vč. nastavení dvojí kontroly skupiny).</div>` : ""}
+      <p>${isEdit ? "Změna se projeví ve všech verzích, i v těch uzavřených a v jejich PDF reportech." : `Scénář se přidá do skupiny ${esc(group.name)} a hned se zařadí do otevřených hlavních verzí.`}</p>
       <div id="sc-err"></div>
-      <div class="field">
-        <label for="sc-title">Název scénáře *</label>
-        <input id="sc-title" class="input" required value="${esc(existing ? existing.title : "")}" placeholder="např. Založení nové hospitalizace" />
-      </div>
-      <div class="field">
-        <label for="sc-desc">Popis</label>
-        <textarea id="sc-desc" class="textarea" placeholder="Cíl testu a kontext…">${esc(existing ? existing.description : "")}</textarea>
-      </div>
-      <div class="field">
-        <label for="sc-steps">Kroky</label>
-        <textarea id="sc-steps" class="textarea" style="min-height:100px;" placeholder="1. Otevřít modul…&#10;2. Vyplnit údaje…&#10;3. Potvrdit…">${esc(existing ? existing.steps : "")}</textarea>
-      </div>
-      <div class="field">
-        <label for="sc-exp">Očekávaný výsledek</label>
-        <textarea id="sc-exp" class="textarea" placeholder="Jak má systém reagovat…">${esc(existing ? existing.expected_result : "")}</textarea>
-      </div>
-      <div class="field" style="max-width:160px;">
-        <label for="sc-order">Pořadí řazení</label>
-        <input id="sc-order" class="input" type="number" value="${existing ? existing.sort_order : (group.scenarios.length + 1) * 10}" />
-      </div>
+      <form id="sc-form" class="stack" novalidate>
+        <div class="field">
+          <label for="sc-title">Název scénáře</label>
+          <input id="sc-title" class="input" value="${esc(existing ? existing.title : "")}" placeholder="např. Založení nové hospitalizace" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="sc-desc">Co scénář ověřuje (nepovinné)</label>
+          <textarea id="sc-desc" class="textarea">${esc(existing ? existing.description : "")}</textarea>
+        </div>
+        <div class="field">
+          <label for="sc-steps">Postup</label>
+          <textarea id="sc-steps" class="textarea textarea-l" placeholder="1. Otevřete modul Příjem.&#10;2. Vyhledejte testovacího pacienta.">${esc(existing ? existing.steps : "")}</textarea>
+          <div class="field-hint">Každý krok na nový řádek, ať podle něj může testovat i zástup.</div>
+        </div>
+        <div class="field">
+          <label for="sc-exp">Očekávaný výsledek</label>
+          <textarea id="sc-exp" class="textarea">${esc(existing ? existing.expected_result : "")}</textarea>
+          <div class="field-hint">Podle čeho tester pozná, že test uspěl.</div>
+        </div>
+        <div class="field">
+          <label for="sc-order">Pořadí ve skupině</label>
+          <input id="sc-order" class="input input-short" type="number" value="${existing ? existing.sort_order : (group.scenarios.length + 1) * 10}" />
+          <div class="field-hint">Scénáře s nižším číslem jsou výš.</div>
+        </div>
+      </form>
     `,
     footerHtml: `
-      <button class="btn" data-close="1">Zrušit</button>
-      <button class="btn btn-primary" id="sc-save">${isEdit ? "Uložit scénář" : "Přidat scénář"}</button>
+      <button type="button" class="btn" data-close="1">Zrušit</button>
+      <button type="submit" form="sc-form" class="btn btn-primary">${isEdit ? "Uložit scénář" : "Přidat scénář"}</button>
     `,
     onMount(root, close) {
-      root.querySelector("#sc-save").addEventListener("click", async () => {
+      root.querySelector("#sc-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
         const errBox = root.querySelector("#sc-err");
         errBox.innerHTML = "";
         const payload = {
@@ -139,27 +149,27 @@ function openScenarioModal(group, existing, onSaved) {
           sort_order: Number(root.querySelector("#sc-order").value) || 0,
         };
         if (!payload.title) {
-          errBox.innerHTML = `<div class="form-error">Název scénáře je povinný.</div>`;
+          errBox.innerHTML = errorNotice("Vyplňte název scénáře.");
           return;
         }
         try {
           if (isEdit) {
             await api.patch(`/api/scenarios/${existing.id}`, payload);
-            toast("Scénář byl upraven.", "ok");
+            toast("Scénář je uložený.", "ok");
           } else {
             const res = await api.post(`/api/groups/${group.id}/scenarios`, payload);
             const cnt = (res.added_to_open_main_versions || []).length;
             toast(
               cnt > 0
-                ? `Scénář přidán a zařazen do ${cnt} otevřené hlavní verze.`
-                : "Scénář byl přidán do skupiny.",
+                ? `Scénář je přidaný a zařazený do ${plural(cnt, "otevřené hlavní verze", "otevřených hlavních verzí", "otevřených hlavních verzí")}.`
+                : "Scénář je přidaný.",
               "ok"
             );
           }
           close();
           await onSaved();
         } catch (err) {
-          errBox.innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+          errBox.innerHTML = errorNotice(err.message);
         }
       });
     },
@@ -175,107 +185,79 @@ export async function renderCatalog(container, ctx) {
   const groups = groupsRes.groups || [];
   const testers = (dirRes.users || []).filter((u) => u.is_tester);
 
-  const reload = async () => {
-    await ctx.refreshBadges();
-    await renderCatalog(container, ctx);
+  const reload = () =>
+    keepFocus(container, async () => {
+      await ctx.refreshBadges();
+      await renderCatalog(container, ctx);
+    });
+
+  const scenarioHtml = (g, s) => `
+    <tr class="${s.is_archived ? "is-archived" : ""}">
+      <td>
+        <strong>${esc(s.title)}</strong> ${s.is_archived ? tag("Archivovaný") : ""}
+        ${s.description ? `<div class="soft">${esc(s.description)}</div>` : ""}
+      </td>
+      <td class="pre" data-label="Postup">${esc(s.steps)}</td>
+      <td class="pre" data-label="Očekávaný výsledek">${esc(s.expected_result)}</td>
+      ${
+        isAdmin
+          ? `<td class="actions">${
+              s.is_archived
+                ? ""
+                : `<button type="button" class="btn btn-quiet btn-s" data-edit-sc="${g.id}:${s.id}" aria-label="Upravit scénář ${esc(s.title)}">Upravit</button>
+                   <button type="button" class="btn btn-quiet btn-s" data-arch-sc="${s.id}" aria-label="Archivovat scénář ${esc(s.title)}">Archivovat</button>`
+            }</td>`
+          : ""
+      }
+    </tr>`;
+
+  const groupHtml = (g) => {
+    const active = g.scenarios.filter((s) => !s.is_archived).length;
+    const lead = g.lead_tester ? `Testuje ${g.lead_tester.full_name}` : "Hlavní tester není určen";
+    const deputies = g.deputies.length ? `, zastupuje ${g.deputies.map((u) => u.full_name).join(", ")}` : "";
+    return `
+      <section class="sheet ${g.is_archived ? "is-archived" : ""}">
+        <div class="sheet-head">
+          <div>
+            <div class="row"><h2>${esc(g.name)}</h2>${g.is_archived ? tag("Archivovaná") : ""}</div>
+            ${g.description ? `<p class="soft">${esc(g.description)}</p>` : ""}
+            <p>${esc(lead + deputies)}. ${plural(active, "scénář", "scénáře", "scénářů")}.</p>
+          </div>
+          <div class="row">
+            ${isAdmin && !g.is_archived ? `<button type="button" class="btn btn-quiet btn-s" data-arch-grp="${g.id}">Archivovat skupinu</button><button type="button" class="btn btn-s" data-edit-grp="${g.id}">Upravit skupinu</button>` : ""}
+            ${g.can_add_scenario ? `<button type="button" class="btn btn-s" data-add-sc="${g.id}">Přidat scénář</button>` : ""}
+          </div>
+        </div>
+        ${
+          g.scenarios.length === 0
+            ? `<p class="sheet-pad soft">Skupina zatím nemá žádný scénář.</p>`
+            : `<div class="table-wrap"><table class="table table-catalog">
+                 <thead><tr><th>Scénář</th><th>Postup</th><th>Očekávaný výsledek</th>${isAdmin ? `<th><span class="visually-hidden">Akce</span></th>` : ""}</tr></thead>
+                 <tbody>${g.scenarios.map((s) => scenarioHtml(g, s)).join("")}</tbody>
+               </table></div>`
+        }
+      </section>`;
   };
 
   container.innerHTML = `
-    <div class="page-header">
+    <div class="page-head">
       <div>
-        <h1>Skupiny a testovací scénáře</h1>
-        <p class="page-header-sub">
-          Matice hlavních testerů a zástupů pro NIS Chameleon.
-          ${isAdmin ? "Smazaný scénář se archivuje — výsledky předchozích verzí zůstávají." : "Do skupin, kde jste hlavním testerem nebo zástupcem, můžete přidávat nové scénáře (mazat je může pouze administrátor)."}
-        </p>
+        <h1>Skupiny a scénáře</h1>
+        <p class="measure">${isAdmin ? "Co se u každé verze testuje a kdo za to odpovídá." : "Do skupin, kde jste hlavní tester nebo zástup, můžete přidávat scénáře. Upravuje a archivuje je administrátor."}</p>
       </div>
-      <div class="header-actions">
-        ${
-          isAdmin
-            ? `<label class="checkbox-row small" style="margin-right:6px;">
-                 <input type="checkbox" id="toggle-archived" ${catalogState.includeArchived ? "checked" : ""} />
-                 Zobrazit archivované
-               </label>
-               <button class="btn btn-primary" id="btn-new-group">+ Nová skupina</button>`
-            : ""
-        }
-      </div>
+      ${
+        isAdmin
+          ? `<div class="row">
+               <label class="check"><input type="checkbox" id="toggle-archived" ${catalogState.includeArchived ? "checked" : ""} /> <span>Zobrazit archivované</span></label>
+               <button type="button" class="btn btn-primary" id="btn-new-group">Založit skupinu</button>
+             </div>`
+          : ""
+      }
     </div>
-
     ${
       groups.length === 0
-        ? `<div class="card empty-state"><h3>Zatím nejsou založeny žádné testovací skupiny</h3></div>`
-        : groups
-            .map((g) => {
-              const leadName = g.lead_tester ? g.lead_tester.full_name : "Nenastaveno";
-              const depNames = g.deputies.length ? g.deputies.map((u) => u.full_name).join(", ") : "Žádní zástupové";
-              return `
-                <section class="card" style="${g.is_archived ? "opacity:0.72;" : ""}">
-                  <div class="card-header">
-                    <div>
-                      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <h2>${esc(g.name)}</h2>
-                        <span class="badge badge-not_testable">${g.scenarios.filter((s) => !s.is_archived).length} scénářů</span>
-                        ${g.is_archived ? `<span class="badge badge-overdue">Archivováno</span>` : ""}
-                      </div>
-                      ${g.description ? `<div class="small muted" style="margin-top:2px;">${esc(g.description)}</div>` : ""}
-                      <div class="small" style="margin-top:4px;">
-                        <span class="muted">Hlavní tester:</span> <strong>${esc(leadName)}</strong>
-                        <span class="muted" style="margin-left:10px;">Zástupové:</span> ${esc(depNames)}
-                      </div>
-                    </div>
-                    <div class="header-actions">
-                      ${g.can_add_scenario ? `<button class="btn btn-primary btn-sm" data-add-sc="${g.id}">+ Přidat scénář</button>` : ""}
-                      ${isAdmin && !g.is_archived ? `<button class="btn btn-sm" data-edit-grp="${g.id}">Upravit matici</button>` : ""}
-                      ${isAdmin && !g.is_archived ? `<button class="btn btn-danger-outline btn-sm" data-arch-grp="${g.id}">Archivovat</button>` : ""}
-                    </div>
-                  </div>
-                  <div class="table-wrap">
-                    ${
-                      g.scenarios.length === 0
-                        ? `<div class="card-pad small muted">Ve skupině zatím nejsou žádné scénáře.</div>`
-                        : `<table class="data-table">
-                             <thead>
-                               <tr>
-                                 <th style="width:32%;">Scénář</th>
-                                 <th style="width:34%;">Kroky</th>
-                                 <th style="width:22%;">Očekávaný výsledek</th>
-                                 <th class="right">Akce</th>
-                               </tr>
-                             </thead>
-                             <tbody>
-                               ${g.scenarios
-                                 .map(
-                                   (s) => `
-                                   <tr style="${s.is_archived ? "opacity:0.6;" : ""}">
-                                     <td>
-                                       <div style="font-weight:600; color:var(--navy);">
-                                         ${esc(s.title)}
-                                         ${s.is_archived ? `<span class="badge badge-overdue" style="margin-left:4px;">Archiv</span>` : ""}
-                                       </div>
-                                       ${s.description ? `<div class="tiny muted" style="margin-top:2px;">${esc(s.description)}</div>` : ""}
-                                     </td>
-                                     <td><div class="tiny steps-pre">${esc(s.steps || "—")}</div></td>
-                                     <td><div class="tiny steps-pre">${esc(s.expected_result || "—")}</div></td>
-                                     <td class="right" style="white-space:nowrap;">
-                                       ${
-                                         isAdmin && !s.is_archived
-                                           ? `<button class="btn btn-ghost btn-xs" data-edit-sc="${g.id}:${s.id}">Upravit</button>
-                                              <button class="btn btn-danger-outline btn-xs" data-arch-sc="${s.id}">Archivovat</button>`
-                                           : `<span class="tiny muted">—</span>`
-                                       }
-                                     </td>
-                                   </tr>`
-                                 )
-                                 .join("")}
-                             </tbody>
-                           </table>`
-                    }
-                  </div>
-                </section>
-              `;
-            })
-            .join("")
+        ? `<div class="sheet empty"><h2>Zatím tu není žádná skupina</h2><p class="soft measure">${isAdmin ? "Založte skupinu pro oblast, kterou chcete testovat, například Příjem pacientů. Pak do ní přidejte scénáře." : "Skupiny zakládá administrátor."}</p></div>`
+        : groups.map(groupHtml).join("")
     }
   `;
 
@@ -283,7 +265,7 @@ export async function renderCatalog(container, ctx) {
   if (toggleArch) {
     toggleArch.addEventListener("change", () => {
       catalogState.includeArchived = toggleArch.checked;
-      renderCatalog(container, ctx);
+      keepFocus(container, () => renderCatalog(container, ctx));
     });
   }
 
@@ -305,13 +287,13 @@ export async function renderCatalog(container, ctx) {
       if (!grp) return;
       openModal({
         title: `Archivovat skupinu „${grp.name}“?`,
-        bodyHtml: `<p class="small">Skupina a všechny její scénáře zmizí z aktivní nabídky. Výsledky v již provedených a uzavřených verzích zůstanou zachovány. Neprovedené scénáře v otevřených verzích budou odebrány.</p>`,
-        footerHtml: `<button class="btn" data-close="1">Zrušit</button><button class="btn btn-danger" id="confirm-arch-grp">Archivovat skupinu</button>`,
+        bodyHtml: `<p>Skupina i její scénáře zmizí z nabídky a z nových verzí. Neprovedené testy se odeberou z otevřených verzí. Dosavadní výsledky zůstanou uložené.</p>`,
+        footerHtml: `<button type="button" class="btn" data-close="1">Zrušit</button><button type="button" class="btn btn-bad" id="confirm-arch-grp">Archivovat skupinu</button>`,
         onMount(root, close) {
           root.querySelector("#confirm-arch-grp").addEventListener("click", async () => {
             try {
               await api.del(`/api/groups/${grp.id}`);
-              toast("Skupina byla archivována.", "ok");
+              toast("Skupina je archivovaná.", "ok");
               close();
               await reload();
             } catch (err) {
@@ -342,15 +324,16 @@ export async function renderCatalog(container, ctx) {
   container.querySelectorAll("[data-arch-sc]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const sid = Number(btn.dataset.archSc);
+      const sc = groups.flatMap((g) => g.scenarios).find((x) => x.id === sid);
       openModal({
-        title: "Archivovat scénář?",
-        bodyHtml: `<p class="small">Scénář zmizí z nabídky a nových verzí. Výsledky dřívějších verzí (i již otestované výsledky v běžící verzi) zůstanou plně zachovány.</p>`,
-        footerHtml: `<button class="btn" data-close="1">Zrušit</button><button class="btn btn-danger" id="confirm-arch-sc">Archivovat scénář</button>`,
+        title: `Archivovat scénář „${sc.title}“?`,
+        bodyHtml: `<p>Scénář zmizí z nabídky a z nových verzí. Jeho neprovedené testy se odeberou z otevřených verzí. Dosavadní výsledky zůstanou uložené.</p>`,
+        footerHtml: `<button type="button" class="btn" data-close="1">Zrušit</button><button type="button" class="btn btn-bad" id="confirm-arch-sc">Archivovat scénář</button>`,
         onMount(root, close) {
           root.querySelector("#confirm-arch-sc").addEventListener("click", async () => {
             try {
               await api.del(`/api/scenarios/${sid}`);
-              toast("Scénář byl archivován.", "ok");
+              toast("Scénář je archivovaný.", "ok");
               close();
               await reload();
             } catch (err) {

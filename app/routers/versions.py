@@ -98,6 +98,38 @@ def _check_delegate_conflict_with_execs(
             )
 
 
+def _refuse_double_check_off(conn: sqlite3.Connection, vs_ids: list[int]) -> None:
+    """Dvojí kontrolu nejde vypnout, jakmile u scénáře existuje výsledek.
+
+    Po prvním provedení by vypnutí odkrylo skrytý výsledek dřív, než test potvrdí druhý tester.
+    Po obou provedeních by zahodilo druhé potvrzení.
+    """
+    if not vs_ids:
+        return
+    ph = ",".join("?" for _ in vs_ids)
+    row = conn.execute(
+        f"""
+        SELECT s.title
+        FROM version_scenarios vs
+        JOIN test_scenarios s ON s.id = vs.scenario_id
+        WHERE vs.id IN ({ph})
+          AND vs.double_check_enabled = 1
+          AND EXISTS (SELECT 1 FROM test_executions e WHERE e.version_scenario_id = vs.id)
+        ORDER BY s.sort_order ASC, s.id ASC
+        LIMIT 1
+        """,
+        vs_ids,
+    ).fetchone()
+    if row is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Scénář „{row['title']}“ už má v dvojí kontrole zapsaný výsledek, dvojí kontrolu u něj nejde vypnout. "
+                "Výsledek prvního testera zůstává skrytý, dokud test nepotvrdí i druhý."
+            ),
+        )
+
+
 @router.get("/versions")
 def list_versions(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     ref_now = now_utc()
@@ -300,7 +332,7 @@ def create_version(
     now_iso = now_utc_iso()
     due_iso = add_hours_iso(now_iso, DEADLINE_HOURS)
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         if payload.kind == "main":
             parent_id = None
             target_sids = [
@@ -395,7 +427,7 @@ def update_incremental_scope(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         vr = conn.execute("SELECT * FROM versions WHERE id = ?", (version_id,)).fetchone()
         if vr is None:
             raise HTTPException(status_code=404, detail="Verze nebyla nalezena.")
@@ -494,7 +526,7 @@ def transition_version_status(
                 detail="Vyberte platné datum schválení.",
             )
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         vr = conn.execute("SELECT * FROM versions WHERE id = ?", (version_id,)).fetchone()
         if vr is None:
             raise HTTPException(status_code=404, detail="Verze nebyla nalezena.")
@@ -522,9 +554,10 @@ def transition_version_status(
             ),
         )
 
-        # If main version is marked deployed, also lock any still-open child incremental versions
+        # Uzavřením hlavní verze se uzavřou i její dosud otevřené přírůstkové verze, a to ve stejném
+        # stavu. Souhrnný report hlavní verze se tak po uzavření už nemůže změnit.
         auto_locked_incrementals: list[str] = []
-        if vr["kind"] == "main" and payload.status == "deployed":
+        if vr["kind"] == "main":
             open_children = conn.execute(
                 "SELECT id, version_number FROM versions WHERE parent_version_id = ? AND status = 'open'",
                 (version_id,),
@@ -533,11 +566,12 @@ def transition_version_status(
                 conn.execute(
                     """
                     UPDATE versions
-                    SET status = 'deployed', approved_by = ?, approved_at = ?,
+                    SET status = ?, approved_by = ?, approved_at = ?,
                         status_changed_by = ?, status_changed_at = ?, locked_at = ?
                     WHERE id = ?
                     """,
                     (
+                        payload.status,
                         approved_by,
                         approved_at,
                         int(admin["id"]),
@@ -561,7 +595,7 @@ def update_version_group_settings(
     payload: SettingsUpdateRequest,
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         vr = conn.execute("SELECT * FROM versions WHERE id = ?", (version_id,)).fetchone()
         if vr is None:
             raise HTTPException(status_code=404, detail="Verze nebyla nalezena.")
@@ -583,6 +617,9 @@ def update_version_group_settings(
             """,
             (version_id, group_id),
         ).fetchall()
+
+        if not payload.double_check_enabled:
+            _refuse_double_check_off(conn, [int(r["id"]) for r in vs_rows])
 
         # Verify delegates don't collide with existing opposite-slot executions in this group
         for r in vs_rows:
@@ -637,7 +674,7 @@ def update_version_scenario_settings(
     payload: SettingsUpdateRequest,
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         vs = conn.execute(
             """
             SELECT vs.*, v.status AS version_status
@@ -652,6 +689,8 @@ def update_version_scenario_settings(
         if vs["version_status"] != "open":
             raise HTTPException(status_code=400, detail="Verze je uzavřená, přiřazení testerů už nejde měnit.")
 
+        if not payload.double_check_enabled:
+            _refuse_double_check_off(conn, [vs_id])
         _validate_delegates(conn, payload.slot1_delegate_user_id, payload.slot2_delegate_user_id)
         _check_delegate_conflict_with_execs(
             conn, vs_id, payload.slot1_delegate_user_id, payload.slot2_delegate_user_id

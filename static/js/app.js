@@ -166,6 +166,12 @@ function openChangePasswordModal(forced = false) {
           state.user.must_change_password = false;
           toast("Heslo je změněné.", "ok");
           close();
+          if (forced) {
+            // Do změny hesla server nic dalšího nepovolil, obrazovku je potřeba načíst znovu.
+            await refreshBadges();
+            renderShell();
+            renderCurrentView();
+          }
         } catch (err) {
           errBox.innerHTML = errorNotice(err.message);
         }

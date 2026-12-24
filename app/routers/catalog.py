@@ -212,7 +212,7 @@ def create_group(
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         dep_ids = _validate_tester_matrix(conn, payload.lead_tester_id, payload.deputy_ids)
         cur = conn.execute(
             """
@@ -247,7 +247,7 @@ def update_group(
     payload: GroupUpdateRequest,
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         gr = conn.execute("SELECT * FROM test_groups WHERE id = ?", (group_id,)).fetchone()
         if gr is None:
             raise HTTPException(status_code=404, detail="Skupina nebyla nalezena.")
@@ -296,7 +296,7 @@ def archive_group(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         gr = conn.execute("SELECT * FROM test_groups WHERE id = ?", (group_id,)).fetchone()
         if gr is None:
             raise HTTPException(status_code=404, detail="Skupina nebyla nalezena.")
@@ -319,7 +319,7 @@ def create_scenario(
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         gr = conn.execute(
             "SELECT * FROM test_groups WHERE id = ? AND is_archived = 0", (group_id,)
         ).fetchone()
@@ -415,7 +415,7 @@ def update_scenario(
     payload: ScenarioUpdateRequest,
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         sr = conn.execute("SELECT * FROM test_scenarios WHERE id = ?", (scenario_id,)).fetchone()
         if sr is None:
             raise HTTPException(status_code=404, detail="Scénář nebyl nalezen.")
@@ -462,7 +462,7 @@ def archive_scenario(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         sr = conn.execute("SELECT * FROM test_scenarios WHERE id = ?", (scenario_id,)).fetchone()
         if sr is None:
             raise HTTPException(status_code=404, detail="Scénář nebyl nalezen.")

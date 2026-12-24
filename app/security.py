@@ -9,6 +9,8 @@ from typing import Any
 from fastapi import Depends, HTTPException, Request, Response, status
 
 from app.config import (
+    LOGIN_MAX_FAILURES,
+    LOGIN_WINDOW_SECONDS,
     MIN_PASSWORD_LENGTH,
     SESSION_COOKIE_NAME,
     get_cookie_secure,
@@ -66,6 +68,55 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+# Hash, proti kterému se ověřuje heslo neexistujícího účtu. Odpověď pak trvá stejně dlouho
+# jako u existujícího účtu a z doby odezvy nejde poznat, která jména v aplikaci jsou.
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(24))
+
+
+def verify_password_or_dummy(password: str, stored_hash: str | None) -> bool:
+    if stored_hash is None:
+        verify_password(password, _DUMMY_HASH)
+        return False
+    return verify_password(password, stored_hash)
+
+
+def get_client_ip(request: Request) -> str:
+    """Adresa klienta, jak ji vidí server. Za reverzní proxy ji uvicorn bere z hlavičky
+    X-Forwarded-For, pokud je proxy uvedená ve FORWARDED_ALLOW_IPS."""
+    return request.client.host if request.client else "unknown"
+
+
+def _utc_iso(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def login_is_throttled(conn: Any, username: str, client_ip: str) -> bool:
+    """Omezení se počítá na dvojici jméno a adresa. Kdo hádá cizí heslo, zablokuje jen sebe,
+    majitel účtu se ze svého počítače přihlásí dál."""
+    now = datetime.now(timezone.utc)
+    window_start = _utc_iso(now - timedelta(seconds=LOGIN_WINDOW_SECONDS))
+    conn.execute("DELETE FROM login_attempts WHERE created_at < ?", (window_start,))
+    count = conn.execute(
+        "SELECT COUNT(*) FROM login_attempts WHERE username = ? AND client_ip = ? AND created_at >= ?",
+        (username, client_ip, window_start),
+    ).fetchone()[0]
+    return int(count) >= LOGIN_MAX_FAILURES
+
+
+def record_login_failure(conn: Any, username: str, client_ip: str) -> None:
+    conn.execute(
+        "INSERT INTO login_attempts (username, client_ip, created_at) VALUES (?, ?, ?)",
+        (username[:100], client_ip[:64], _utc_iso(datetime.now(timezone.utc))),
+    )
+
+
+def clear_login_failures(conn: Any, username: str, client_ip: str) -> None:
+    conn.execute(
+        "DELETE FROM login_attempts WHERE username = ? AND client_ip = ?",
+        (username, client_ip),
+    )
+
+
 def hash_session_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
@@ -75,6 +126,7 @@ def create_session(conn: Any, user_id: int) -> str:
     token_hash = hash_session_token(raw_token)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(hours=get_session_hours())
+    conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_utc_iso(now),))
     conn.execute(
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
         (
@@ -135,6 +187,10 @@ def user_row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
+# Co smí účet s dočasným heslem, než si zvolí vlastní.
+PASSWORD_CHANGE_PATHS = {"/api/auth/me", "/api/auth/change-password", "/api/auth/logout"}
+
+
 def get_current_user(request: Request) -> dict[str, Any]:
     raw_token = request.cookies.get(SESSION_COOKIE_NAME)
     if not raw_token:
@@ -175,7 +231,13 @@ def get_current_user(request: Request) -> dict[str, Any]:
             )
         user = user_row_to_dict(row)
         user["_session_token"] = raw_token
-        return user
+
+    if user["must_change_password"] and request.url.path not in PASSWORD_CHANGE_PATHS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Nejdřív si zvolte vlastní heslo. Do té doby aplikace nic dalšího nepovolí.",
+        )
+    return user
 
 
 def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:

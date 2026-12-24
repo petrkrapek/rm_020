@@ -15,7 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY static ./static
 
-RUN groupadd --system rmapp && useradd --system --gid rmapp --home-dir /app rmapp \
+# Pevné číslo uživatele, aby šla data případně připojit i ze složky hostitele (chown 10001:10001).
+RUN groupadd --system --gid 10001 rmapp \
+    && useradd --system --uid 10001 --gid rmapp --home-dir /app rmapp \
     && mkdir -p /data/uploads \
     && chown -R rmapp:rmapp /data /app
 

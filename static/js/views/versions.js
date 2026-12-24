@@ -245,13 +245,14 @@ function openCloseStatusModal(v, targetStatus, onSaved) {
       : { title: `Stáhnout verzi ${v.version_number} z testování?`, action: "Stáhnout z testování", done: `Verze ${v.version_number} je stažená z testování.` };
   openModal({
     title: copy.title,
-    bodyHtml: `<p>Verze se trvale uzamkne a výsledky testů už nepůjde změnit. Dosavadní výsledky zůstanou uložené.</p><div id="cl-err"></div>`,
+    bodyHtml: `<p>Verze se trvale uzamkne a výsledky testů už nepůjde změnit. Dosavadní výsledky zůstanou uložené.${v.kind === "main" ? " Spolu s ní se uzavřou i její otevřené přírůstkové verze." : ""}</p><div id="cl-err"></div>`,
     footerHtml: `<button type="button" class="btn" data-close="1">Ponechat otevřenou</button><button type="button" class="btn btn-bad" id="cl-save">${copy.action}</button>`,
     onMount(root, close) {
       root.querySelector("#cl-save").addEventListener("click", async () => {
         try {
-          await api.post(`/api/versions/${v.id}/status`, { status: targetStatus });
-          toast(copy.done, "ok");
+          const res = await api.post(`/api/versions/${v.id}/status`, { status: targetStatus });
+          const locked = res.auto_locked_incrementals || [];
+          toast(`${copy.done}${locked.length ? ` Uzavřely se i přírůstkové verze: ${locked.join(", ")}.` : ""}`, "ok");
           close();
           await onSaved();
         } catch (err) {
@@ -308,8 +309,8 @@ async function openSettingsModal(versionId, users, onSaved) {
                         <div>
                           <div>${esc(it.scenario_title)}</div>
                           <label class="check">
-                            <input type="checkbox" id="vs-dc-${it.id}" ${it.double_check_enabled ? "checked" : ""} />
-                            <span class="soft">Dvojí kontrola${it.completed_slots ? `, hotovo ${it.completed_slots} z ${it.required_slots}` : ""}</span>
+                            <input type="checkbox" id="vs-dc-${it.id}" ${it.double_check_enabled ? "checked" : ""} ${it.double_check_enabled && it.completed_slots > 0 ? "disabled" : ""} />
+                            <span class="soft">Dvojí kontrola${it.completed_slots ? `, hotovo ${it.completed_slots} z ${it.required_slots}` : ""}${it.double_check_enabled && it.completed_slots > 0 ? ", nejde vypnout" : ""}</span>
                           </label>
                         </div>
                         <select class="select" id="vs-s1-${it.id}" aria-label="Místo hlavního testera, ${esc(it.scenario_title)}">${userOptionsHtml(users, it.slot1_delegate_own ? it.slot1_delegate_own.id : null, "Podle skupiny")}</select>

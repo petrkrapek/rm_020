@@ -5,6 +5,7 @@ import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -63,15 +64,29 @@ class ResolveConflictRequest(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+def _is_http_url(value: str) -> bool:
+    if any(ch.isspace() for ch in value) or "\\" in value:
+        return False
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+
 def _normalize_hd_link(result: str, hd_link: str | None) -> str | None:
+    """Zadání žádá u neúspěšného testu odkaz na požadavek v helpdesku, ne volný text."""
     cleaned = (hd_link or "").strip()
-    if result == "failed":
-        if not cleaned:
-            raise HTTPException(
-                status_code=400,
-                detail="Doplňte požadavek v helpdesku. Bez něj nejde neúspěšný test uložit.",
-            )
-        return cleaned
+    if result == "failed" and not cleaned:
+        raise HTTPException(
+            status_code=400,
+            detail="Doplňte požadavek v helpdesku. Bez něj nejde neúspěšný test uložit.",
+        )
+    if cleaned and not _is_http_url(cleaned):
+        raise HTTPException(
+            status_code=400,
+            detail="Požadavek v helpdesku vložte jako odkaz. Zkopírujte celou adresu včetně https://.",
+        )
     return cleaned or None
 
 
@@ -234,7 +249,7 @@ def execute_scenario(
     is_blocker = bool(payload.is_blocker) if payload.result == "failed" else False
     now_iso = now_utc_iso()
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         item, _vs, version_row = _load_single_vs_evaluated(conn, vs_id, current_user, mode="public")
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
@@ -244,6 +259,11 @@ def execute_scenario(
             raise HTTPException(
                 status_code=400,
                 detail="Tento scénář už jste v této verzi otestovali. Druhou kontrolu musí provést někdo jiný.",
+            )
+        if item["completed_slots"] >= item["required_slots"]:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Tento test mezitím dokončil někdo jiný. Obnovte stránku.",
             )
         if not item["viewer_can_execute"] or item["viewer_execute_slot"] is None:
             raise HTTPException(
@@ -303,7 +323,7 @@ def edit_execution(
     is_blocker = bool(payload.is_blocker) if payload.result == "failed" else False
     now_iso = now_utc_iso()
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         ex = conn.execute(
             """
             SELECT e.*, vs.double_check_enabled, v.status AS version_status,
@@ -395,7 +415,7 @@ def reclassify_blocker(
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     now_iso = now_utc_iso()
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         item, _vs, version_row = _load_single_vs_evaluated(conn, vs_id, admin, mode="public")
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
@@ -454,7 +474,7 @@ def resolve_conflict(
     is_blocker = bool(payload.is_blocker) if payload.result == "failed" else False
     now_iso = now_utc_iso()
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         item, _vs, version_row = _load_single_vs_evaluated(conn, vs_id, current_user, mode="public")
         if item is None or version_row is None:
             raise HTTPException(status_code=404, detail="Scénář ve verzi nebyl nalezen.")
@@ -518,7 +538,7 @@ async def upload_attachment(
     file: UploadFile = File(...),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    data = await file.read()
+    data = await file.read(MAX_ATTACHMENT_BYTES + 1)
     if len(data) == 0:
         raise HTTPException(status_code=400, detail="Soubor je prázdný. Vyberte jiný.")
     if len(data) > MAX_ATTACHMENT_BYTES:
@@ -534,13 +554,13 @@ async def upload_attachment(
     try:
         img = Image.open(io.BytesIO(data))
         img.verify()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(
             status_code=400,
             detail="Obrázek je poškozený a nejde otevřít. Vyberte jiný.",
         )
 
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         ex = conn.execute(
             """
             SELECT e.*, vs.double_check_enabled, v.status AS version_status,
@@ -630,7 +650,7 @@ def delete_attachment(
     attachment_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    with db_session() as conn:
+    with db_session(write=True) as conn:
         row = conn.execute(
             """
             SELECT a.*, e.executed_by_user_id, vs.double_check_enabled, v.status AS version_status,

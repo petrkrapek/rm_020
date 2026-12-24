@@ -158,8 +158,8 @@ function pendingTestHtml(it) {
         <form class="fail-form" id="fail-panel-${it.id}" data-submit-fail="${it.id}" ${queueState.openFailPanels.has(it.id) ? "" : "hidden"} novalidate>
           <div class="field">
             <label for="hd-${it.id}">Požadavek v helpdesku</label>
-            <input class="input" id="hd-${it.id}" data-draft placeholder="Odkaz nebo číslo, např. HD-1234" autocomplete="off" aria-describedby="hd-hint-${it.id}" />
-            <div class="field-hint" id="hd-hint-${it.id}">Povinné. Chybu nejdřív nahlaste v helpdesku a sem vložte odkaz.</div>
+            <input class="input" id="hd-${it.id}" type="url" inputmode="url" data-draft placeholder="https://helpdesk…/pozadavek/1234" autocomplete="off" aria-describedby="hd-hint-${it.id}" />
+            <div class="field-hint" id="hd-hint-${it.id}">Povinné. Chybu nejdřív nahlaste v helpdesku a sem vložte celý odkaz včetně https://.</div>
           </div>
           <label class="check">
             <input type="checkbox" id="blk-${it.id}" data-draft />
@@ -244,7 +244,7 @@ function conflictHtml(it) {
             </div>
             <div class="field" id="conf-hd-wrap-${it.id}" hidden>
               <label for="conf-hd-${it.id}">Požadavek v helpdesku</label>
-              <input class="input" id="conf-hd-${it.id}" data-draft placeholder="Odkaz nebo číslo, např. HD-1234" autocomplete="off" />
+              <input class="input" id="conf-hd-${it.id}" type="url" inputmode="url" data-draft placeholder="https://helpdesk…/pozadavek/1234" autocomplete="off" />
             </div>
           </div>
           <label class="check" id="conf-blk-wrap-${it.id}" hidden>

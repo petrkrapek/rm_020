@@ -216,9 +216,16 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 @contextmanager
-def db_session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+def db_session(db_path: Path | None = None, write: bool = False) -> Iterator[sqlite3.Connection]:
+    """Otevře spojení na jeden požadavek.
+
+    S ``write=True`` si transakce zamkne zápis hned na začátku (BEGIN IMMEDIATE). Kontrola stavu
+    a následný zápis tak proběhnou jako jeden krok a dva souběžné požadavky se nemohou předběhnout.
+    """
     conn = get_connection(db_path)
     try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     except Exception:
@@ -226,6 +233,43 @@ def db_session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+
+
+# Převody databáze. Základní schéma (SCHEMA_SQL) odpovídá verzi 0 a jde spustit opakovaně.
+# Každou další změnu struktury přidejte na konec jako novou položku s číslem o jedna vyšším;
+# při startu se provedou jen ty, které daná databáze ještě nemá (PRAGMA user_version).
+MIGRATIONS: list[tuple[int, str]] = [
+    (
+        1,
+        """
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL COLLATE NOCASE,
+            client_ip TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup
+            ON login_attempts(username, client_ip, created_at);
+        """,
+    ),
+]
+
+
+def get_schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def run_migrations(conn: sqlite3.Connection) -> list[int]:
+    """Provede chybějící převody v pořadí a vrátí čísla těch, které právě proběhly."""
+    applied: list[int] = []
+    current = get_schema_version(conn)
+    for version, sql in sorted(MIGRATIONS):
+        if version <= current:
+            continue
+        conn.commit()
+        conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {int(version)};\nCOMMIT;")
+        applied.append(version)
+    return applied
 
 
 def init_db(db_path: Path | None = None) -> None:
@@ -236,12 +280,15 @@ def init_db(db_path: Path | None = None) -> None:
 
     with db_session(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        run_migrations(conn)
         user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if user_count == 0:
             admin_password = get_admin_password()
             if len(admin_password) < MIN_PASSWORD_LENGTH:
                 raise RuntimeError(
-                    f"RM_ADMIN_PASSWORD musí mít nejméně {MIN_PASSWORD_LENGTH} znaků."
+                    "Databáze zatím nemá žádný účet. Nastavte proměnnou RM_ADMIN_PASSWORD "
+                    f"(nejméně {MIN_PASSWORD_LENGTH} znaků) a aplikaci spusťte znovu. "
+                    "Heslo slouží jen k prvnímu přihlášení, administrátor si ho hned změní."
                 )
             now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             conn.execute(
@@ -251,7 +298,7 @@ def init_db(db_path: Path | None = None) -> None:
                     is_admin, is_tester, is_supervisor,
                     can_edit_confirmed_results, is_active, must_change_password,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, 1, 1, 0, 1, 1, 0, ?, ?)
+                ) VALUES (?, ?, ?, 1, 1, 0, 1, 1, 1, ?, ?)
                 """,
                 (
                     get_admin_username(),
